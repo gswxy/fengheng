@@ -1,0 +1,112 @@
+#!/bin/bash
+# 风衡主守护进程运行控制（start/stop/status）。
+# 生命周期脚本以 root 运行；守护进程本身以应用包用户降权运行，
+# 所有特权操作经 fh-guard（独立 systemd 服务）完成。
+
+set -u
+
+APPDEST="${TRIM_APPDEST:-/var/apps/fengheng/target}"
+PKGETC="${TRIM_PKGETC:-/var/apps/fengheng/etc}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/fengheng/var}"
+USERNAME="${TRIM_USERNAME:-fengheng}"
+
+LOG_FILE="${PKGVAR}/info.log"
+PID_FILE="${PKGVAR}/app.pid"
+
+FH_PORT="${FH_PORT:-8307}"
+
+log_msg() {
+    mkdir -p "${PKGVAR}"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}"
+}
+
+check_process() {
+    local pid="$1"
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+status() {
+    if [ -r "${PID_FILE}" ]; then
+        local pid
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if check_process "$pid"; then
+            return 0
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    return 1
+}
+
+start_process() {
+    if status; then
+        return 0
+    fi
+    mkdir -p "${PKGVAR}" "${PKGETC}"
+    # fnOS 安装时会把 FPK 的 app/ 目录展平：二进制与 ui 直接位于 ${APPDEST} 下。
+    # 兼容两种布局。
+    UI_DIR="${APPDEST}/app/ui"
+    if [ ! -f "${UI_DIR}/index.html" ] && [ -f "${APPDEST}/ui/index.html" ]; then
+        UI_DIR="${APPDEST}/ui"
+    fi
+    log_msg "Starting fengheng daemon (port ${FH_PORT}, ui=${UI_DIR}) ..."
+    export FH_ETC="${PKGETC}"
+    export FH_VAR="${PKGVAR}"
+    export FH_UI="${UI_DIR}"
+    export FH_PORT
+    export FH_SOCK="/var/run/fengheng/guard.sock"
+    # 降权到应用包用户运行 Web/温控守护。
+    nohup runuser -u "${USERNAME}" -- "${APPDEST}/bin/fengheng" \
+        >> "${LOG_FILE}" 2>&1 &
+    echo $! > "${PID_FILE}"
+    sleep 1
+    if status; then
+        log_msg "fengheng daemon started (pid $(cat "${PID_FILE}"))"
+        return 0
+    fi
+    echo "风衡主进程启动失败，详见 ${LOG_FILE}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    return 1
+}
+
+stop_process() {
+    if [ ! -r "${PID_FILE}" ]; then
+        return 0
+    fi
+    local pid
+    pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+    log_msg "Stopping fengheng daemon (pid ${pid}) ..."
+    # TERM 触发优雅退出：守护进程经 guard 交还 iDRAC 原厂自动控制
+    #（若当前接管中且配置允许）。
+    if check_process "$pid"; then
+        kill -TERM "$pid" 2>/dev/null
+        local count=0
+        while check_process "$pid" && [ $count -lt 15 ]; do
+            sleep 1
+            count=$((count + 1))
+        done
+        if check_process "$pid"; then
+            log_msg "daemon did not exit, sending KILL"
+            kill -KILL "$pid" 2>/dev/null
+        fi
+    fi
+    rm -f "${PID_FILE}"
+    log_msg "fengheng daemon stopped"
+    return 0
+}
+
+case "$1" in
+start)
+    start_process
+    ;;
+stop)
+    stop_process
+    ;;
+status)
+    if status; then
+        exit 0
+    fi
+    exit 3
+    ;;
+*)
+    exit 1
+    ;;
+esac

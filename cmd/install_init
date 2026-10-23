@@ -1,0 +1,23 @@
+#!/bin/bash
+# 安装前（应用文件尚未就位）：准备系统依赖。全部只读或幂等操作。
+
+set -u
+
+note() { echo "$1" > "${TRIM_TEMP_LOGFILE:-/dev/null}"; }
+
+# 1) 加载 IPMI 内核模块（幂等；fnOS 基于 Debian，通常已内置）。
+modprobe ipmi_si 2>/dev/null || true
+modprobe ipmi_devintf 2>/dev/null || true
+
+# 2) 检查 ipmitool；缺失时尝试安装（无外网时仅提示，不阻断安装——
+#    安装后可在应用「审计」页看到明确失败项与修复指引）。
+if ! command -v ipmitool >/dev/null 2>&1; then
+    apt-get update -qq 2>/dev/null
+    if apt-get install -y -qq ipmitool >/dev/null 2>&1; then
+        echo "已自动安装 ipmitool" >> /tmp/fengheng-install.log
+    else
+        note "未找到 ipmitool 且自动安装失败（可能无外网）。请以 root 执行: apt-get install -y ipmitool 后重启应用，否则无法读取传感器与控制风扇。"
+    fi
+fi
+
+exit 0

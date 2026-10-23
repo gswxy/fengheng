@@ -1,0 +1,17 @@
+#!/bin/bash
+# 升级前：停止主守护（优雅退出时若在接管会交还原厂），并备份数据库。
+
+set -u
+
+APPDEST="${TRIM_APPDEST:-/var/apps/fengheng/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/fengheng/var}"
+
+if [ -x "${APPDEST}/cmd/main" ]; then
+    "${APPDEST}/cmd/main" stop || true
+fi
+
+if [ -f "${PKGVAR}/fengheng.db" ]; then
+    cp "${PKGVAR}/fengheng.db" "${PKGVAR}/fengheng.db.pre-upgrade" 2>/dev/null || true
+fi
+
+exit 0

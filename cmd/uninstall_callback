@@ -1,0 +1,6 @@
+#!/bin/bash
+# 卸载后：清理系统残留（配置与运行时目录）。应用数据由系统按用户选择处理。
+
+rm -rf /etc/fengheng /var/run/fengheng 2>/dev/null || true
+
+exit 0

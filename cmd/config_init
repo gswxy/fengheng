@@ -1,0 +1,9 @@
+#!/bin/bash
+# 配置变更前：停止主守护。
+
+set -u
+APPDEST="${TRIM_APPDEST:-/var/apps/fengheng/target}"
+if [ -x "${APPDEST}/cmd/main" ]; then
+    "${APPDEST}/cmd/main" stop || true
+fi
+exit 0

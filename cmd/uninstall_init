@@ -1,0 +1,43 @@
+#!/bin/bash
+# 卸载前（最关键的安全步骤）：多重尝试恢复 iDRAC 原厂自动风扇控制。
+# 任何一步失败都不阻断卸载，但必须如实提示用户。
+
+set -u
+
+APPDEST="${TRIM_APPDEST:-/var/apps/fengheng/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/fengheng/var}"
+
+note() { echo "$1" > "${TRIM_TEMP_LOGFILE:-/dev/null}"; }
+restored=0
+
+# 1) 优雅停止主守护：若接管中，守护进程会经 guard 交还原厂。
+if [ -x "${APPDEST}/cmd/main" ]; then
+    "${APPDEST}/cmd/main" stop || true
+fi
+
+# 2) 直接经 fh-guard 二进制兜底（不依赖 socket）。
+if [ -x "${APPDEST}/bin/fh-guard" ]; then
+    if "${APPDEST}/bin/fh-guard" restore-auto >/dev/null 2>&1; then
+        restored=1
+    fi
+fi
+
+# 3) 最后兜底：直接 ipmitool。
+if [ "$restored" = "0" ] && command -v ipmitool >/dev/null 2>&1; then
+    if ipmitool raw 0x30 0x30 0x01 0x01 >/dev/null 2>&1; then
+        restored=1
+    fi
+fi
+
+# 4) 停止并移除 guard systemd 服务。
+systemctl disable --now fengheng-guard.service >/dev/null 2>&1
+rm -f /etc/systemd/system/fengheng-guard.service
+systemctl daemon-reload >/dev/null 2>&1
+
+if [ "$restored" = "1" ]; then
+    note "卸载完成：已交还 iDRAC 原厂自动风扇控制。"
+else
+    note "警告：卸载时未能确认恢复 iDRAC 原厂自动控制（IPMI 不可用或失败）。请手动执行: ipmitool raw 0x30 0x30 0x01 0x01 并确认风扇恢复自动。"
+fi
+
+exit 0

@@ -1,0 +1,65 @@
+#!/bin/bash
+# 安装后：部署 fh-guard 特权守护（systemd）、写入其配置。幂等可重入。
+
+set -u
+
+APPDEST="${TRIM_APPDEST:-/var/apps/fengheng/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/fengheng/var}"
+USERNAME="${TRIM_USERNAME:-fengheng}"
+GROUPNAME="${TRIM_GROUPNAME:-$USERNAME}"
+
+note() { echo "$1" > "${TRIM_TEMP_LOGFILE:-/dev/null}"; }
+log()  { echo "$(date '+%F %T') install: $1" >> "${PKGVAR}/lifecycle.log"; }
+
+mkdir -p "${PKGVAR}" /etc/fengheng /var/run/fengheng
+
+# 1) guard 配置（socket 属主为应用包用户，0660）。
+cat > /etc/fengheng/guard.conf <<EOF
+{
+  "sockPath": "/var/run/fengheng/guard.sock",
+  "varDir": "${PKGVAR}",
+  "sockUser": "${USERNAME}",
+  "sockGroup": "${GROUPNAME}",
+  "hbStaleSec": 25,
+  "bootGraceSec": 120
+}
+EOF
+
+# 2) systemd 单元：独立看门狗 + 最小特权控制服务。
+#    WatchdogSec 让 systemd 在 guard 自身僵死时重启它；
+#    Restart=always 保证 BMC 控制通道常驻。
+cat > /etc/systemd/system/fengheng-guard.service <<EOF
+[Unit]
+Description=FengHeng Privileged Guard (IPMI watchdog)
+After=local-fs.target
+
+[Service]
+Type=notify
+ExecStart=${APPDEST}/bin/fh-guard serve -conf /etc/fengheng/guard.conf
+Restart=always
+RestartSec=5
+WatchdogSec=120
+# 最小化加固
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable fengheng-guard.service >/dev/null 2>&1
+systemctl restart fengheng-guard.service
+
+sleep 1
+if ! systemctl is-active --quiet fengheng-guard.service; then
+    log "fh-guard 服务启动失败: $(systemctl status fengheng-guard --no-pager -l | tail -5)"
+    note "fh-guard 特权服务启动失败，应用将以只读监控模式运行。请检查系统日志: journalctl -u fengheng-guard -e"
+fi
+
+# 3) 数据目录属主修正（守护进程以包用户写 DB/状态）。
+chown -R "${USERNAME}:${GROUPNAME}" "${PKGVAR}" 2>/dev/null || true
+
+log "安装完成：fh-guard 已部署"
+exit 0

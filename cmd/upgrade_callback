@@ -1,0 +1,52 @@
+#!/bin/bash
+# 升级后：刷新 guard 单元（可能更新）并重启，再启动主守护。
+# 运行状态（mode/takeover 已确认）保存在 var 目录，跨升级保留：
+# 若升级前处于智能模式，新守护启动后会自动恢复接管。
+
+set -u
+
+APPDEST="${TRIM_APPDEST:-/var/apps/fengheng/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/fengheng/var}"
+USERNAME="${TRIM_USERNAME:-fengheng}"
+GROUPNAME="${TRIM_GROUPNAME:-$USERNAME}"
+
+mkdir -p "${PKGVAR}" /etc/fengheng
+
+cat > /etc/fengheng/guard.conf <<EOF
+{
+  "sockPath": "/var/run/fengheng/guard.sock",
+  "varDir": "${PKGVAR}",
+  "sockUser": "${USERNAME}",
+  "sockGroup": "${GROUPNAME}",
+  "hbStaleSec": 25,
+  "bootGraceSec": 120
+}
+EOF
+
+cat > /etc/systemd/system/fengheng-guard.service <<EOF
+[Unit]
+Description=FengHeng Privileged Guard (IPMI watchdog)
+After=local-fs.target
+
+[Service]
+Type=notify
+ExecStart=${APPDEST}/bin/fh-guard serve -conf /etc/fengheng/guard.conf
+Restart=always
+RestartSec=5
+WatchdogSec=120
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl restart fengheng-guard.service
+chown -R "${USERNAME}:${GROUPNAME}" "${PKGVAR}" 2>/dev/null || true
+
+# 启动主守护。
+"${APPDEST}/cmd/main" start || true
+
+exit 0
