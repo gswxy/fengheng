@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -257,6 +258,50 @@ func TestManualFloorAndTimeout(t *testing.T) {
 	a.tickOnce()
 	if modeOf(a) != model.ModeAuto {
 		t.Errorf("手动超时应返回上一模式，当前 %s", modeOf(a))
+	}
+}
+
+// 不限时手动：minutes=0 → 没有到期时间，过了最长时限也不交回；
+// 省略/负数仍是默认时长，超长仍被钳到上限（老调用方的行为不变）。
+func TestManualUnlimited(t *testing.T) {
+	a, w, clk := newTestApp(t, "idle")
+	passAudit(a)
+	_ = a.cmdTakeover()
+	if err := a.cmdManual(45, 0); err != nil {
+		t.Fatal(err)
+	}
+	if a.state.ManualUntil != 0 {
+		t.Errorf("不限时不应有到期时间，实际 %d", a.state.ManualUntil)
+	}
+	clk.Advance(time.Duration(a.cfgPtr.ManualMaxMin+1) * time.Minute)
+	w.Step(5)
+	a.tickOnce()
+	if modeOf(a) != model.ModeManual {
+		t.Errorf("不限时的手动模式不应超时，当前 %s", modeOf(a))
+	}
+	if pct := w.ExpectedFanPct(); pct != 45 {
+		t.Errorf("不限时手动应保持 45%%，实际 %d%%", pct)
+	}
+	// 记录要让用户看得出这是不限时。
+	evs, _ := a.store.QueryEvents(model.LevelWarn, "", 20, 0)
+	found := false
+	for _, e := range evs {
+		if strings.Contains(e.Msg, "不限时") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("应有写明“不限时”的事件记录")
+	}
+
+	start := a.now()
+	_ = a.cmdManual(45, -1)
+	if got := time.UnixMilli(a.state.ManualUntil).Sub(start); got != time.Duration(a.cfgPtr.ManualDefaultMin)*time.Minute {
+		t.Errorf("未指定时长应用默认 %d 分钟，实际 %s", a.cfgPtr.ManualDefaultMin, got)
+	}
+	_ = a.cmdManual(45, 100000)
+	if got := time.UnixMilli(a.state.ManualUntil).Sub(start); got != time.Duration(a.cfgPtr.ManualMaxMin)*time.Minute {
+		t.Errorf("超长时长应钳到上限 %d 分钟，实际 %s", a.cfgPtr.ManualMaxMin, got)
 	}
 }
 

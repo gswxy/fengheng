@@ -70,7 +70,12 @@ export function HomePage({
             <div style={{ marginTop: 14 }}>
               <div className="gauge-big" style={{ marginBottom: 6 }}>
                 <b>{st.manualPct ?? 0}%</b>
-                <span>{(st.manualUntil ?? 0) > now ? `· ${(fmtDur((st.manualUntil ?? 0) - now))}后自动交回智能` : ''}</span>
+                {/* manualUntil 在不限时为 0，后端 omitempty 后这里是 undefined */}
+                <span>
+                  {st.manualUntil === undefined
+                    ? '· 不限时，直到你手动切换'
+                    : st.manualUntil > now ? `· ${fmtDur(st.manualUntil - now)}后自动交回智能` : ''}
+                </span>
               </div>
               <div className="form-row">
                 <input type="range" min={floor} max={100} value={manualPct}
@@ -78,11 +83,12 @@ export function HomePage({
                 <b style={{ width: 48 }}>{manualPct}%</b>
                 <select value={manualMin} onChange={(e) => setManualMin(Number(e.target.value))}>
                   {[10, 30, 60, 120].map((m) => <option key={m} value={m}>{m}分钟</option>)}
+                  <option value={0}>不限时</option>
                 </select>
                 <button className="btn sm primary" disabled={busy}
                   onClick={() => run(() => post('/api/manual', { pct: manualPct, minutes: manualMin }))}>应用</button>
               </div>
-              <p className="muted">手动也不会关掉高温保护：温度过高时应用会自动接管并把风扇拉满。</p>
+              <p className="muted">手动也不会关掉高温保护：温度过高时应用会自动接管并把风扇拉满。选「不限时」会一直保持，记得用完切回智能。</p>
             </div>
           )}
         </div>

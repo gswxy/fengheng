@@ -430,16 +430,25 @@ func (s *Server) handleTakeover(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
+// manualMinutes 把请求里的 minutes 换算成 cmdManual 的入参：
+// 省略 → -1（默认时长）；显式 0 → 0（不限时）。老客户端不传这个字段，行为不变。
+func manualMinutes(m *int) int {
+	if m == nil {
+		return -1
+	}
+	return *m
+}
+
 func (s *Server) handleManual(w http.ResponseWriter, r *http.Request) {
 	in, err := decode[struct {
 		Pct     int `json:"pct"`
-		Minutes int `json:"minutes"`
+		Minutes *int `json:"minutes"`
 	}](r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	if err := s.app.SetManual(in.Pct, in.Minutes); err != nil {
+	if err := s.app.SetManual(in.Pct, manualMinutes(in.Minutes)); err != nil {
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}

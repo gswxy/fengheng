@@ -561,21 +561,30 @@ func (a *App) cmdManual(pct, mins int) error {
 	if pct < a.cfgPtr.MinFanPct || pct > 100 {
 		return fmt.Errorf("百分比必须在 %d-100（最低档是安全下限，不可越过）", a.cfgPtr.MinFanPct)
 	}
-	if mins <= 0 {
+	// mins：>0 定时（不超过 ManualMaxMin）；0 不限时，直到手动切换；<0 未指定，用默认时长。
+	// 不限时只是不设到期时间：地板钳制与高温保护照常生效（见 tickOnce 与 safety.Evaluate）。
+	if mins < 0 {
 		mins = a.cfgPtr.ManualDefaultMin
 	}
 	if mins > a.cfgPtr.ManualMaxMin {
 		mins = a.cfgPtr.ManualMaxMin
+	}
+	var until int64 // 0 = 没有到期时间
+	if mins > 0 {
+		until = a.now().Add(time.Duration(mins) * time.Minute).UnixMilli()
 	}
 	if a.state.Mode != model.ModeManual {
 		a.state.PrevMode = a.state.Mode
 	}
 	a.state.Mode = model.ModeManual
 	a.state.ManualPct = pct
-	a.state.ManualUntil = a.now().Add(time.Duration(mins) * time.Minute).UnixMilli()
+	a.state.ManualUntil = until
 	a.persist()
-	a.event(model.LevelWarn, "mode_change",
-		fmt.Sprintf("进入手动模式 %d%%，%d 分钟后自动返回（高温保护仍然生效）", pct, mins), "")
+	msg := fmt.Sprintf("进入手动模式 %d%%，不限时，直到手动切换（高温保护仍然生效）", pct)
+	if mins > 0 {
+		msg = fmt.Sprintf("进入手动模式 %d%%，%d 分钟后自动返回（高温保护仍然生效）", pct, mins)
+	}
+	a.event(model.LevelWarn, "mode_change", msg, "")
 	a.applyFan(pct, true, "manual")
 	return nil
 }

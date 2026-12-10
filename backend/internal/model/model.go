@@ -12,7 +12,7 @@ const (
 	ModeMonitor Mode = "monitor"
 	// ModeAuto 智能模式：CPU/GPU/辅入温度联合调速。
 	ModeAuto Mode = "auto"
-	// ModeManual 手动模式：管理员临时指定百分比，带超时。
+	// ModeManual 手动模式：管理员临时指定百分比，带超时，或选不限时（到期时间为 0）。
 	ModeManual Mode = "manual"
 	// ModeDell 戴尔原厂模式：恢复 iDRAC 自动控制，本应用只读监控。
 	ModeDell Mode = "dell"
