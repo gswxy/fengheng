@@ -1,19 +1,17 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { Config, FhEvent, KIND_TEXT, LEVEL_TEXT, LiveState } from '../types';
+import { FhEvent, KIND_TEXT, LEVEL_TEXT, LiveState } from '../types';
 import { fmtTime } from '../components/widgets';
 import { AuditSection } from './Audit';
-import { TierCard } from '../components/energy';
 
-export const APP_VERSION = 'v1.0.8';
+export const APP_VERSION = 'v1.0.9';
 
-// 设置页（右上角入口）：环境检测、电价档位、记录、关于。
-export function SettingsPage({
-  st, cfg, refresh, refreshCfg,
-}: { st: LiveState; cfg: Config | null; refresh: () => void; refreshCfg: () => void }) {
+const PAGE_SIZE = 10;
+
+// 日志页（右上角入口）：环境检测、记录、关于。
+export function LogsPage({ st, refresh }: { st: LiveState; refresh: () => void }) {
   return (
     <>
-      <TierCard cfg={cfg} onSaved={refreshCfg} />
       <AuditSection st={st} refresh={refresh} />
       <EventsCard />
       <AboutCard />
@@ -21,10 +19,11 @@ export function SettingsPage({
   );
 }
 
-// 记录（原独立页面并入）。
+// 记录：分页浏览，每页 10 条。
 function EventsCard() {
   const [onlyImportant, setOnlyImportant] = useState(false);
   const [events, setEvents] = useState<FhEvent[]>([]);
+  const [page, setPage] = useState(1);
   useEffect(() => {
     const load = () =>
       api<{ events: FhEvent[] }>(`/api/events?limit=200`)
@@ -34,19 +33,25 @@ function EventsCard() {
     const iv = setInterval(load, 20e3);
     return () => clearInterval(iv);
   }, []);
+
   const shown = onlyImportant ? events.filter((e) => e.level !== 'info') : events;
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+  const cur = Math.min(page, pages);
+  const slice = shown.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE);
+
   return (
     <div className="card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <h3 className="section-title" style={{ margin: 0 }}>记录</h3>
         <label style={{ display: 'inline-flex', gap: 7, alignItems: 'center', fontSize: 13.5, color: 'var(--ink-2)', cursor: 'pointer' }}>
-          <input type="checkbox" checked={onlyImportant} onChange={(e) => setOnlyImportant(e.target.checked)} />
+          <input type="checkbox" checked={onlyImportant}
+            onChange={(e) => { setOnlyImportant(e.target.checked); setPage(1); }} />
           只看重要的
         </label>
       </div>
       <div style={{ marginTop: 8 }}>
-        {shown.length === 0 && <p className="muted">还没有记录</p>}
-        {shown.slice(0, 100).map((e) => (
+        {slice.length === 0 && <p className="muted">还没有记录</p>}
+        {slice.map((e) => (
           <div className="event-row" key={e.id} style={{ alignItems: 'flex-start' }}>
             <span className={`event-dot ${e.level}`} style={{ marginTop: 6 }} />
             <span className="event-time">{fmtTime(e.t)}</span>
@@ -55,6 +60,13 @@ function EventsCard() {
           </div>
         ))}
       </div>
+      {pages > 1 && (
+        <div className="pager">
+          <button className="btn sm ghost" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>‹ 上一页</button>
+          <span className="muted" style={{ fontVariantNumeric: 'tabular-nums' }}>第 {cur} / {pages} 页 · 共 {shown.length} 条</span>
+          <button className="btn sm ghost" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>下一页 ›</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -71,7 +83,6 @@ function AboutCard() {
       </div>
       <p className="muted" style={{ marginTop: 10 }}>
         风衡通过最小权限的特权守护（fh-guard）执行 IPMI 操作；异常时自动把风扇置于安全状态。
-        仅供个人服务器使用，请保留机箱通风良好。
       </p>
     </div>
   );

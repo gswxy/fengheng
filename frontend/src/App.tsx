@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, openStream } from './api';
 import { Config, LiveState } from './types';
 import { HomePage } from './pages/Home';
-import { SettingsPage } from './pages/Settings';
+import { LogsPage } from './pages/Logs';
 
 // 风衡单页应用：首页即全部（管风扇/看温度/看用电），
-// 右上角「设置」进入环境检测、电价档位、记录与关于。
+// 右上角「日志」进入环境检测、记录与关于。
 export default function App() {
-  const [view, setView] = useState<'home' | 'settings'>('home');
+  const [view, setView] = useState<'home' | 'logs'>('home');
   const [st, setSt] = useState<LiveState | null>(null);
   const [cfg, setCfg] = useState<Config | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -67,8 +67,8 @@ export default function App() {
               <span className={`dot ${health === 'ok' ? '' : health}`} />
               {healthText}
             </span>
-            <button className="btn ghost sm" onClick={() => setView(view === 'home' ? 'settings' : 'home')}>
-              {view === 'home' ? '⚙ 设置' : '← 返回'}
+            <button className="btn ghost sm" onClick={() => setView(view === 'home' ? 'logs' : 'home')}>
+              {view === 'home' ? '≡ 日志' : '← 返回'}
             </button>
           </div>
         </div>
@@ -78,7 +78,7 @@ export default function App() {
         <div className="container">
           {view === 'home'
             ? <HomePage st={st} cfg={cfg} hist={hist.current} now={now} refresh={refreshState} refreshCfg={refreshCfg} />
-            : <SettingsPage st={st} cfg={cfg} refresh={refreshState} refreshCfg={refreshCfg} />}
+            : <LogsPage st={st} refresh={refreshState} />}
         </div>
       </main>
     </div>

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { api, post } from '../api';
-import { CAUSE_TEXT, Config, KIND_TEXT, LiveState, Sample } from '../types';
-import { fanSummary, fmtAgo, fmtDur, TempCard } from '../components/widgets';
+import { CAUSE_TEXT, Config, LiveState, Sample } from '../types';
+import { fanSummary, fmtDur, TempCard } from '../components/widgets';
 import { AdvancedPanel } from '../components/advanced';
 import { EnergyCard } from '../components/energy';
 import { LineChart, Series } from '../components/charts';
 
 // 首页：单页即全部 —— 管风扇、看温度（点卡展开趋势）、看用电。
+// 布局：风扇卡占左 1/3（与温度卡同宽），用电卡占右 2/3。
 export function HomePage({
   st, cfg, hist, now, refresh, refreshCfg,
 }: {
@@ -24,22 +25,107 @@ export function HomePage({
   const [trend, setTrend] = useState<'cpu1' | 'cpu2' | 'gpu' | null>(null);
   const floor = cfg?.minFanPct ?? 20;
   const fans = fanSummary(s.fans);
+  const protection = !!st.protection?.active;
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr('');
     try { await fn(); refresh(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
+  const fanCard = (
+    <div className="card">
+      <div className="fan-card-head">
+        <div>
+          <h3 className="section-title">风扇</h3>
+          <p className="section-sub" style={{ marginBottom: 0 }}>
+            {st.appliedPct >= 0
+              ? <>目标 <b style={{ color: 'var(--accent)' }}>{st.appliedPct}%</b>
+                {fans.avg > 0 && <> · {fans.avg.toLocaleString()} RPM</>}</>
+              : fans.avg > 0
+                ? <>iDRAC 原厂控制 · {fans.avg.toLocaleString()} RPM</>
+                : '等待风扇数据…'}
+          </p>
+        </div>
+        <button className="btn ghost sm" onClick={() => setShowAdvanced(!showAdvanced)}>
+          调速设置 {showAdvanced ? '▲' : '▼'}
+        </button>
+      </div>
+
+      <div className="seg fan-mode-seg">
+        <button className={st.mode === 'auto' ? 'active' : ''} disabled={!st.takeoverConfirmed || busy}
+          onClick={() => run(() => post('/api/mode', { mode: 'auto' }))}>
+          🌿 智能
+        </button>
+        <button className={st.mode === 'manual' ? 'active' : ''} disabled={!st.takeoverConfirmed || busy}
+          onClick={() => run(() => post('/api/manual', { pct: manualPct, minutes: manualMin }))}>
+          ✋ 手动
+        </button>
+        <button className={st.mode === 'dell' || st.mode === 'monitor' ? 'active' : ''} disabled={st.mode === 'dell' || busy}
+          onClick={() => run(() => post('/api/mode', { mode: 'dell' }))}>
+          🏭 戴尔
+        </button>
+      </div>
+
+      {st.mode === 'manual' && (
+        <div style={{ marginTop: 12 }}>
+          <div className="gauge-big" style={{ marginBottom: 6 }}>
+            <b>{st.manualPct ?? 0}%</b>
+            <span>
+              {st.manualUntil === undefined
+                ? '· 不限时'
+                : st.manualUntil > now ? `· ${fmtDur(st.manualUntil - now)}后交回智能` : ''}
+            </span>
+          </div>
+          <div className="form-row">
+            <input type="range" min={floor} max={100} value={manualPct}
+              onChange={(e) => setManualPct(Number(e.target.value))} style={{ flex: 1 }} />
+            <b style={{ width: 48 }}>{manualPct}%</b>
+            <select value={manualMin} onChange={(e) => setManualMin(Number(e.target.value))}>
+              {[10, 30, 60, 120].map((m) => <option key={m} value={m}>{m}分钟</option>)}
+              <option value={0}>不限时</option>
+            </select>
+            <button className="btn sm primary" disabled={busy}
+              onClick={() => run(() => post('/api/manual', { pct: manualPct, minutes: manualMin }))}>应用</button>
+          </div>
+          <p className="muted">高温保护不因手动模式关闭。</p>
+        </div>
+      )}
+      {err && <p style={{ color: 'var(--red)', fontSize: 13, marginTop: 8 }}>{err}</p>}
+
+      {st.mode === 'auto' && (st.decision.demands?.length ?? 0) > 0 && (
+        <div className="why-speed">
+          {(st.decision.demands || []).slice(0, 4).map((d) => (
+            <div className="event-row" key={d.source}>
+              <span className="event-time" style={{ width: 84 }}>{d.label}</span>
+              <span style={{ flex: 1 }}>
+                {d.tempC >= 0 ? `${d.tempC.toFixed(0)}°C` : '—'}
+                {d.note ? `（${d.note}）` : ''}
+              </span>
+              <span className="muted">需要</span>
+              <b style={{ width: 52, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{d.final}%</b>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {showAdvanced && cfg && (
+        <div className="collapse-area">
+          <AdvancedPanel cfg={cfg} onSaved={refreshCfg} />
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
       {/* ── 保护横幅 ── */}
-      {st.protection?.active && (
+      {protection && (
         <div className="card" style={{ borderColor: '#f2c4c4', background: 'var(--red-soft)', marginBottom: 16 }}>
           <h3 className="section-title" style={{ color: 'var(--red)', marginBottom: 6 }}>
-            ⚠ 已启动安全保护：{CAUSE_TEXT[st.protection.cause] || st.protection.cause}
+            ⚠ 已启动安全保护：{CAUSE_TEXT[st.protection!.cause] || st.protection!.cause}
           </h3>
           <p style={{ fontSize: 13.5, color: '#8f2020', margin: '0 0 10px' }}>
-            风扇已被调到最快保护硬件（{new Date(st.protection.since).toLocaleString()} 起，已持续 {fmtDur(now - st.protection.since)}）。
+            风扇已被调到最快保护硬件（{new Date(st.protection!.since).toLocaleString()} 起，已持续 {fmtDur(now - st.protection!.since)}）。
             通道类故障恢复后会自动回到智能模式；温度类请等降下来再点恢复。
           </p>
           <button className="btn danger" disabled={busy} onClick={() => run(() => post('/api/protection/ack'))}>
@@ -48,101 +134,19 @@ export function HomePage({
           {err && <p style={{ color: 'var(--red)', fontSize: 13, marginTop: 8 }}>{err}</p>}
         </div>
       )}
-      {st.mode === 'dell' && !st.protection?.active && (
-        <Banner kind="info"><b>现在由戴尔原厂程序控制风扇</b>。原厂程序看不到显卡温度，显卡干活时建议切回智能。</Banner>
+      {st.mode === 'dell' && !protection && (
+        <Banner kind="info"><b>现在由戴尔原厂程序控制风扇</b>。原厂看不到显卡温度，显卡干活时建议切回智能。</Banner>
       )}
       {st.demo && <Banner kind="warn"><b>演示模式</b> — 数据是模拟的。</Banner>}
 
-      {/* ── 风扇：模式 + 现状 + 原因 + 高级设置（一整块）── */}
-      {!st.protection?.active && (
-        <div className="card">
-          <div className="fan-card-head">
-            <div>
-              <h3 className="section-title">风扇</h3>
-              <p className="section-sub" style={{ marginBottom: 0 }}>
-                {st.appliedPct >= 0
-                  ? <>目标 <b style={{ color: 'var(--accent)' }}>{st.appliedPct}%</b>
-                    {fans.avg > 0 && <> · 实测 {fans.avg.toLocaleString()} RPM</>}
-                    {st.mode === 'auto' && <> · 智能调节中</>}</>
-                  : fans.avg > 0
-                    ? <>iDRAC 原厂控制中 · 实测 {fans.avg.toLocaleString()} RPM</>
-                    : '等待风扇数据…'}
-              </p>
-            </div>
-            <button className="btn ghost sm" onClick={() => setShowAdvanced(!showAdvanced)}>
-              调速设置 {showAdvanced ? '▲' : '▼'}
-            </button>
-          </div>
-
-          <div className="seg fan-mode-seg">
-            <button className={st.mode === 'auto' ? 'active' : ''} disabled={!st.takeoverConfirmed || busy}
-              onClick={() => run(() => post('/api/mode', { mode: 'auto' }))}>
-              🌿 智能{st.mode === 'auto' ? ' · 使用中' : ''}
-            </button>
-            <button className={st.mode === 'manual' ? 'active' : ''} disabled={!st.takeoverConfirmed || busy}
-              onClick={() => run(() => post('/api/manual', { pct: manualPct, minutes: manualMin }))}>
-              ✋ 手动
-            </button>
-            <button className={st.mode === 'dell' || st.mode === 'monitor' ? 'active' : ''} disabled={st.mode === 'dell' || busy}
-              onClick={() => run(() => post('/api/mode', { mode: 'dell' }))}>
-              🏭 交给戴尔
-            </button>
-          </div>
-
-          {st.mode === 'manual' && (
-            <div style={{ marginTop: 12 }}>
-              <div className="gauge-big" style={{ marginBottom: 6 }}>
-                <b>{st.manualPct ?? 0}%</b>
-                <span>
-                  {st.manualUntil === undefined
-                    ? '· 不限时，直到手动切换'
-                    : st.manualUntil > now ? `· ${fmtDur(st.manualUntil - now)}后自动交回智能` : ''}
-                </span>
-              </div>
-              <div className="form-row">
-                <input type="range" min={floor} max={100} value={manualPct}
-                  onChange={(e) => setManualPct(Number(e.target.value))} style={{ flex: 1 }} />
-                <b style={{ width: 48 }}>{manualPct}%</b>
-                <select value={manualMin} onChange={(e) => setManualMin(Number(e.target.value))}>
-                  {[10, 30, 60, 120].map((m) => <option key={m} value={m}>{m}分钟</option>)}
-                  <option value={0}>不限时</option>
-                </select>
-                <button className="btn sm primary" disabled={busy}
-                  onClick={() => run(() => post('/api/manual', { pct: manualPct, minutes: manualMin }))}>应用</button>
-              </div>
-              <p className="muted">高温保护不会因手动模式关闭。</p>
-            </div>
-          )}
-          {err && <p style={{ color: 'var(--red)', fontSize: 13, marginTop: 8 }}>{err}</p>}
-
-          {/* 为什么是这个风速 */}
-          {st.mode === 'auto' && (st.decision.demands?.length ?? 0) > 0 && (
-            <div className="why-speed">
-              {(st.decision.demands || []).slice(0, 4).map((d) => (
-                <div className="event-row" key={d.source}>
-                  <span className="event-time" style={{ width: 84 }}>{d.label}</span>
-                  <span style={{ flex: 1 }}>
-                    {d.tempC >= 0 ? `${d.tempC.toFixed(0)}°C` : '—'}
-                    {d.note ? `（${d.note}）` : ''}
-                  </span>
-                  <span className="muted">需要</span>
-                  <b style={{ width: 52, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{d.final}%</b>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* 高级设置（内联折叠区） */}
-          {showAdvanced && cfg && (
-            <div className="collapse-area">
-              <AdvancedPanel cfg={cfg} onSaved={refreshCfg} />
-            </div>
-          )}
-        </div>
-      )}
+      {/* ── 风扇（1/3）+ 用电（2/3）并排 ── */}
+      <div className={protection ? '' : 'grid home-top'}>
+        {!protection && fanCard}
+        <EnergyCard cfg={cfg} powerW={s.powerW} refreshCfg={refreshCfg} />
+      </div>
 
       {/* ── 首次接管引导 ── */}
-      {!st.takeoverConfirmed && !st.protection?.active && (
+      {!st.takeoverConfirmed && !protection && (
         <div className="card">
           <h3 className="section-title">开始使用（只需一次）</h3>
           <ol style={{ fontSize: 13.5, color: 'var(--ink-2)', paddingLeft: 20, lineHeight: 2, margin: '6px 0' }}>
@@ -155,15 +159,14 @@ export function HomePage({
               {st.audit && !st.audit.running && (
                 st.audit.ready
                   ? <span style={{ color: 'var(--ok)' }}> ✅ 检查通过</span>
-                  : <span style={{ color: 'var(--red)' }}> ⚠ 有问题（详情见右上角「设置 → 环境检测」）</span>
+                  : <span style={{ color: 'var(--red)' }}> ⚠ 有问题（详情见右上角「日志 → 环境检测」）</span>
               )}
             </li>
             <li>第二步：勾选确认，把风扇交给本应用</li>
           </ol>
           <label style={{ display: 'flex', gap: 9, fontSize: 13.5, margin: '10px 0', alignItems: 'flex-start' }}>
             <input type="checkbox" checked={ackRisk} onChange={(e) => setAckRisk(e.target.checked)} style={{ marginTop: 3 }} />
-            <span>我知道：接管后由本应用直接控制风扇；温度异常时会自动拉满保护硬件。
-              显卡温度超过危险线会立即保护。</span>
+            <span>我知道：接管后由本应用直接控制风扇；温度异常时会自动拉满保护硬件。</span>
           </label>
           <button className="btn primary" disabled={!ackRisk || busy || !st.audit?.ready}
             onClick={() => setConfirmTakeover(true)}>
@@ -202,23 +205,6 @@ export function HomePage({
         </div>
       )}
 
-      {/* ── 用电 ── */}
-      <EnergyCard cfg={cfg} powerW={s.powerW} />
-
-      {/* ── 最近动态 ── */}
-      <div className="card">
-        <h3 className="section-title">最近动态</h3>
-        {(st.alarms || []).slice(0, 3).map((e) => (
-          <div className="event-row" key={e.id}>
-            <span className={`event-dot ${e.level}`} />
-            <span className="event-time">{fmtAgo(e.t, now)}</span>
-            <span className="event-msg">{e.msg}</span>
-            <span className="event-kind">[{KIND_TEXT[e.kind] || e.kind}]</span>
-          </div>
-        ))}
-        {(st.alarms || []).length === 0 && <p className="muted">一切正常。完整记录在「设置 → 记录」。</p>}
-      </div>
-
       {/* ── 接管确认 ── */}
       {confirmTakeover && (
         <div className="banner info" style={{ cursor: 'pointer' }} onClick={() => setConfirmTakeover(false)}>
@@ -238,7 +224,7 @@ export function HomePage({
   );
 }
 
-// 内联温度趋势（点击温度卡展开）。数据缓存在组件内，随开随取。
+// 内联温度趋势（点击温度卡展开）。
 const TREND_RANGES = [
   { key: '24h', ms: 24 * 3600e3, label: '24 小时' },
   { key: '7d', ms: 7 * 24 * 3600e3, label: '7 天' },
@@ -266,9 +252,10 @@ function InlineTrend({ sensor }: { sensor: 'cpu1' | 'cpu2' | 'gpu' }) {
     ? (t: number) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; }
     : (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const colors = { cpu1: '#d98324', cpu2: '#b08968', gpu: '#e8590c' };
+  const pick = (x: Sample) => (sensor === 'gpu' ? x.gpu : sensor === 'cpu1' ? x.cpu1 : x.cpu2);
   const series: Series[] = [{
     label: '温度', color: colors[sensor], area: true,
-    points: (samples || []).map((x) => ({ t: x.t, v: sensor === 'gpu' ? x.gpu : sensor === 'cpu1' ? x.cpu1 : x.cpu2 })),
+    points: (samples || []).map((x) => ({ t: x.t, v: pick(x) })),
   }];
   return (
     <>

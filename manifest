@@ -1,5 +1,5 @@
 appname               = fengheng
-version               = 1.0.8
+version               = 1.0.9
 display_name          = 风衡
 desc                  = R730xd CPU+GPU 联合智能温控：分别监控两颗 Xeon 与 Tesla P40 温度，联合调速机箱风扇，兼顾低噪音与硬件安全。内置独立看门狗、故障保护、整机功耗统计与用电电费、环境审计。
 source                = thirdparty

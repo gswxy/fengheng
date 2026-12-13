@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { post } from '../api';
 import { AuditReport, LiveState } from '../types';
 import { Banner } from '../components/widgets';
@@ -7,7 +8,7 @@ const ZH: Record<string, string> = { pass: '通过', warn: '警告', fail: '失�
 
 export function AuditSection({ st, refresh, embedded }: { st: LiveState; refresh: () => void; embedded?: boolean }) {
   const rep: AuditReport | undefined = st.audit?.report;
-  const top = embedded ? -16 : 0; // 嵌入设置页时去掉卡片顶部间距
+  const [showChecks, setShowChecks] = useState(false); // 检查项默认折叠
   return (
     <>
       <div className="card">
@@ -51,8 +52,16 @@ export function AuditSection({ st, refresh, embedded }: { st: LiveState; refresh
           </div>
 
           <div className="card">
-            <h3 className="section-title">检查项</h3>
-            {rep.checks.map((c) => (
+            <div className="collapse-head" onClick={() => setShowChecks(!showChecks)}>
+              <h3 className="section-title" style={{ margin: 0 }}>
+                检查项
+                <span className="muted" style={{ fontWeight: 400, marginLeft: 8, fontSize: 13 }}>
+                  {rep.checks.filter((c) => c.status === 'pass').length}/{rep.checks.length} 项通过
+                </span>
+              </h3>
+              <span className="muted">{showChecks ? '收起 ▲' : '展开 ▼'}</span>
+            </div>
+            {showChecks && rep.checks.map((c) => (
               <div className="audit-item" key={c.id}>
                 <div className={`audit-icon ${c.status}`}>{ICONS[c.status]}</div>
                 <div style={{ flex: 1 }}>
