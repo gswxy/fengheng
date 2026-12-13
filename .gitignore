@@ -12,3 +12,4 @@ frontend/dist/
 .DS_Store
 Thumbs.db
 *.log
+*.fpk
