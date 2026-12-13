@@ -208,6 +208,8 @@ export interface Config {
   sampleRetentionDays: number;
   eventKeep: number;
   electricityPrice: number;
+  electricityTier: number;
+  electricityTierYear: number;
 }
 
 export const CAUSE_TEXT: Record<string, string> = {

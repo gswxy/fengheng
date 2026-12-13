@@ -3,6 +3,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -175,6 +176,7 @@ type DayEnergy struct {
 	Start int64   `json:"start"` // 当日起点 unix 毫秒
 	KWh   float64 `json:"kwh"`   // 精确积分：Σ 功率 × 30s
 	Hours float64 `json:"hours"` // 数据覆盖小时数（用于区分整天/半天）
+	Cost  float64 `json:"cost"`  // 电费（按当天生效单价计算）
 }
 
 // EnergyDaily 按本地日精确积分用电量。每条样本代表 30 秒窗口，
@@ -297,6 +299,63 @@ func (s *Store) MetaGet(key string) (string, bool) {
 func (s *Store) MetaSet(key, value string) error {
 	_, err := s.db.Exec(`INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)`, key, value)
 	return err
+}
+
+// ---- 电价日志：按生效时间记录电价，保证改档/跨年不追溯历史账单 ----
+
+// PricePoint 是一次电价生效记录（t 为 unix 毫秒）。
+type PricePoint struct {
+	T int64   `json:"t"`
+	P float64 `json:"p"`
+}
+
+// PriceLog 返回按时间升序的电价日志。
+func (s *Store) PriceLog() []PricePoint {
+	v, ok := s.MetaGet("price_log")
+	if !ok || v == "" {
+		return nil
+	}
+	var out []PricePoint
+	if json.Unmarshal([]byte(v), &out) != nil {
+		return nil
+	}
+	return out
+}
+
+// PriceAppend 追加一条电价生效记录（时间升序保持）。
+func (s *Store) PriceAppend(t int64, p float64) {
+	log := s.PriceLog()
+	// 同一毫秒内重复值不追加。
+	if n := len(log); n > 0 && log[n-1].P == p && log[n-1].T == t {
+		return
+	}
+	log = append(log, PricePoint{T: t, P: p})
+	if b, err := json.Marshal(log); err == nil {
+		_ = s.MetaSet("price_log", string(b))
+	}
+}
+
+// PriceSeed 用当前生效价初始化日志（仅当日志为空时）。
+func (s *Store) PriceSeed(p float64) {
+	if len(s.PriceLog()) == 0 {
+		s.PriceAppend(0, p)
+	}
+}
+
+// PriceAt 返回 t 时刻生效的电价（取生效时间 ≤t 的最后一条；早于首条用首条）。
+func PriceAt(log []PricePoint, t int64) float64 {
+	if len(log) == 0 {
+		return 0
+	}
+	p := log[0].P
+	for _, x := range log {
+		if x.T <= t {
+			p = x.P
+		} else {
+			break
+		}
+	}
+	return p
 }
 
 // MetaDelete 删除元数据键。

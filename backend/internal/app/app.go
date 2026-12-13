@@ -74,6 +74,7 @@ type App struct {
 	sampleBuf   []model.Sample // 每窗口落 1 条瞬时样本
 	subs        map[chan []byte]struct{}
 	nvOK        bool // nvidia-smi 探测结果（启动时一次）
+	elecDay     string // 电价年度检查已执行到的本地日期（YYYY-MM-DD）
 
 	cmdCh  chan command
 	ctx    context.Context
@@ -110,6 +111,11 @@ func New(c cfg.Config, st cfg.RuntimeState, p Paths, db *store.Store, logger *lo
 		a.world = sim.NewWorld(sim.BuiltIn("idle"))
 	} else {
 		a.guard = guardclient.New(p.SockPath)
+	}
+	// 电价日志兜底初始化：首次运行（或旧版本升级）时用当前生效价
+	// 覆盖全部历史，之后改档/跨年只追加、不追溯。
+	if a.store != nil {
+		a.store.PriceSeed(c.EffectivePrice(time.Now()))
 	}
 	return a
 }
@@ -265,6 +271,7 @@ func (a *App) tickOnce() {
 		}
 	}()
 	n := a.now()
+	a.checkElectricityYear(n)
 	snap := a.collect(n)
 	a.mu.Lock()
 	a.latest = snap
@@ -396,6 +403,33 @@ func (a *App) tickOnce() {
 var tickCounter int64
 
 func (a *App) tickCount() int64 { return atomic.AddInt64(&tickCounter, 1) }
+
+// checkElectricityYear 每天（及每次启动后首拍）检查一次电价年度：
+// 阶梯电价以自然年为周期，跨年后未跟进改档时自动回到一档，
+// 并记入电价日志 —— 新价从当刻起算，历史账单不追溯。
+func (a *App) checkElectricityYear(now time.Time) {
+	day := now.Format("2006-01-02")
+	if day == a.elecDay {
+		return
+	}
+	a.elecDay = day
+	if a.cfgPtr.ElectricityTier < 1 || a.cfgPtr.ElectricityTier > 3 {
+		return
+	}
+	if a.cfgPtr.ElectricityTierYear != 0 && a.cfgPtr.ElectricityTierYear == now.Year() {
+		return
+	}
+	from := cfg.TierName(a.cfgPtr.ElectricityTier)
+	a.cfgPtr.ApplyTier(1, now.Year())
+	if err := a.cfgPtr.Save(a.paths.Config); err != nil {
+		a.log.Printf("电价年度重置保存失败: %v", err)
+	}
+	if a.store != nil {
+		a.store.PriceAppend(now.UnixMilli(), cfg.TierPrices[1])
+	}
+	a.event(model.LevelInfo, "config",
+		fmt.Sprintf("阶梯电价年度重置：%s → 一档（%.4f 元/度），历史电费按各自时段单价计算", from, cfg.TierPrices[1]), "")
+}
 
 // applyFan 施加风扇目标：去重、限速、失败计数。
 func (a *App) applyFan(target int, force bool, why string) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"fengheng/internal/model"
 )
@@ -117,7 +118,48 @@ type Config struct {
 	EventKeep         int  `json:"eventKeep"`         // 事件保留条数，默认 3000
 
 	// --- 电费 ---
-	ElectricityPrice float64 `json:"electricityPrice"` // 电价 元/kWh，默认 0.55
+	ElectricityPrice float64 `json:"electricityPrice"` // 电价 元/kWh（档位模式下为档位单价）
+	ElectricityTier  int     `json:"electricityTier"`  // 阶梯档位：0 自定义，1/2/3 档（贵州居民阶梯）
+	ElectricityTierYear int  `json:"electricityTierYear"` // 档位所处年度（跨年自动回一档）
+}
+
+// 贵州省居民阶梯电价（不满 1 千伏，元/kWh）。
+// 阶梯按年计：一档 ≤3000 度/年，二档 3000-4700，三档 >4700。
+var TierPrices = map[int]float64{1: 0.4556, 2: 0.5056, 3: 0.7556}
+
+// TierName 返回档位中文名。
+func TierName(tier int) string {
+	switch tier {
+	case 1:
+		return "一档"
+	case 2:
+		return "二档"
+	case 3:
+		return "三档"
+	}
+	return "自定义"
+}
+
+// ApplyTier 把档位写入配置（设置年度并同步单价）。
+func (c *Config) ApplyTier(tier int, year int) {
+	c.ElectricityTier = tier
+	c.ElectricityTierYear = year
+	if p, ok := TierPrices[tier]; ok {
+		c.ElectricityPrice = p
+	}
+}
+
+// EffectivePrice 返回 now 时刻生效的电价：阶梯以自然年为单位，
+// 跨年（1 月 1 日）未跟进改档时按一档计。
+func (c *Config) EffectivePrice(now time.Time) float64 {
+	if c.ElectricityTier >= 1 && c.ElectricityTier <= 3 {
+		tier := c.ElectricityTier
+		if c.ElectricityTierYear != 0 && c.ElectricityTierYear != now.Year() {
+			tier = 1
+		}
+		return TierPrices[tier]
+	}
+	return c.ElectricityPrice
 }
 
 // RuntimeState 是与配置分离的运行状态（mode 等），单独落盘。
@@ -236,6 +278,8 @@ func DefaultConfig() Config {
 		EventKeep:           3000,
 
 		ElectricityPrice: 0.55,
+		ElectricityTier:  1,
+		ElectricityTierYear: 0, // 未落盘前按当前年理解
 	}
 }
 
@@ -275,6 +319,9 @@ func (c *Config) Validate() error {
 	}
 	if c.ElectricityPrice <= 0 || c.ElectricityPrice > 5 {
 		return fmt.Errorf("电价必须在 0-5 元/度")
+	}
+	if c.ElectricityTier < 0 || c.ElectricityTier > 3 {
+		return fmt.Errorf("电价档位必须是 0（自定义）或 1-3 档")
 	}
 	return nil
 }

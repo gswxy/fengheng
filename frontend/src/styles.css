@@ -53,7 +53,7 @@ body {
 .brand { display: flex; align-items: baseline; gap: 9px; }
 .brand-name { font-size: 20px; font-weight: 700; letter-spacing: 0.02em; }
 .brand-sub { font-size: 12px; color: var(--ink-3); }
-.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 
 .health-chip {
   display: inline-flex; align-items: center; gap: 7px;
@@ -75,33 +75,35 @@ body {
 .mode-chip.manual { background: #fdf6e3; color: #9a7b0a; border-color: #ead9a8; }
 .mode-chip.protection { background: var(--red-soft); color: var(--red); border-color: #f2c4c4; }
 
-/* ── 导航 ─────────────────────────── */
-.nav { display: flex; gap: 4px; padding: 0 20px 10px; max-width: 1180px; margin: 0 auto; overflow-x: auto; }
-.nav button {
-  border: none; background: transparent; cursor: pointer;
-  font: inherit; font-size: 14px; color: var(--ink-2);
-  padding: 7px 14px; border-radius: 999px; white-space: nowrap;
-  transition: all 0.15s;
-}
-.nav button:hover { color: var(--ink); background: var(--surface-2); }
-.nav button.active { background: var(--ink); color: #fff; }
-
 /* ── 布局组件 ─────────────────────── */
-main { flex: 1; padding: 22px 0 90px; }
+main { flex: 1; padding: 22px 0 48px; }
 .card {
   background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px;
 }
-.card + .card, .grid + .card { margin-top: 16px; }
-.grid { display: grid; gap: 16px; }
-.grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
-.grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+.card + .card, .grid + .card, .card + .grid { margin-top: 16px; }
+.grid { display: grid; gap: 16px; align-items: stretch; }
+/* 网格内的卡片间距由 gap 提供，屏蔽兄弟选择器的 margin（否则破坏等高）。 */
+.grid > .card + .card { margin-top: 0; }
+.grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stat-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.stat-box { background: var(--surface-2); border-radius: var(--radius-sm); padding: 12px 14px; min-width: 0; }
 .section-title { font-size: 15px; font-weight: 650; margin: 0 0 4px; }
+.section-title.sub { margin-top: 16px; font-size: 14px; }
 .section-sub { font-size: 13px; color: var(--ink-3); margin: 0 0 14px; }
 .muted { color: var(--ink-3); font-size: 13px; }
+.ok-text { color: var(--ok); font-size: 13px; margin-right: 10px; }
+.err-text { color: var(--red); font-size: 13px; margin-right: 10px; }
 
-/* ── 温度卡 ───────────────────────── */
-.temp-card { position: relative; overflow: hidden; }
+/* ── 温度卡（可点，等高）────────── */
+.temp-card { position: relative; overflow: hidden; display: flex; flex-direction: column; }
+.temp-card.clickable { cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
+.temp-card.clickable:hover, .temp-card.clickable:focus-visible {
+  border-color: #e5b894; box-shadow: 0 2px 6px rgba(60, 50, 35, 0.07), 0 6px 22px rgba(60, 50, 35, 0.08);
+  outline: none;
+}
+.temp-card-open { margin-left: auto; font-size: 12px; color: var(--accent); white-space: nowrap; }
 .temp-head { display: flex; justify-content: space-between; align-items: center; }
 .temp-name { font-size: 14px; font-weight: 600; color: var(--ink-2); }
 .temp-value { font-size: 46px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
@@ -114,7 +116,8 @@ main { flex: 1; padding: 22px 0 90px; }
 .trend.down { color: var(--ok); }
 .util-bar { height: 6px; border-radius: 4px; background: var(--surface-3); overflow: hidden; margin-top: 14px; }
 .util-fill { height: 100%; background: linear-gradient(90deg, #d9b08c, var(--accent)); border-radius: 4px; transition: width 0.6s; }
-.meta-row { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+.temp-foot { margin-top: auto; padding-top: 8px; }
+.meta-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
 
 .badge {
   display: inline-flex; align-items: center; gap: 5px;
@@ -126,17 +129,21 @@ main { flex: 1; padding: 22px 0 90px; }
 .badge.stale, .badge.unsupported, .badge.absent { color: var(--ink-3); }
 .badge.crit { color: var(--red); background: var(--red-soft); border-color: #f2c4c4; }
 
-/* ── 风扇 ─────────────────────────── */
-.fan-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px dashed var(--line); }
-.fan-row:last-child { border-bottom: none; }
-.fan-name { width: 52px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.fan-rpm { width: 78px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 650; font-size: 14px; }
-.fan-bar { flex: 1; height: 8px; border-radius: 5px; background: var(--surface-3); overflow: hidden; }
-.fan-fill { height: 100%; background: linear-gradient(90deg, #cbb392, #b08968); border-radius: 5px; transition: width 0.6s; }
-.fan-fill.bad { background: var(--red); }
-.gauge-big { display: flex; align-items: baseline; gap: 6px; }
+/* ── 风扇卡 ───────────────────────── */
+.fan-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.fan-mode-seg { display: flex; width: 100%; margin-top: 14px; }
+.fan-mode-seg button { flex: 1; min-width: 0; padding: 9px 8px; }
+.gauge-big { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .gauge-big b { font-size: 34px; font-variant-numeric: tabular-nums; }
 .gauge-big span { font-size: 14px; color: var(--ink-3); }
+.why-speed { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 4px; }
+
+/* ── 高级面板（内联折叠区）──────── */
+.collapse-area { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
+.advanced-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.inner-box { background: var(--surface-2); border-radius: var(--radius-sm); padding: 14px; min-width: 0; }
+.trend-inline { animation: fade-in 0.18s ease; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; } }
 
 /* ── 图表 ─────────────────────────── */
 .chart-box { width: 100%; overflow: hidden; }
@@ -165,7 +172,7 @@ main { flex: 1; padding: 22px 0 90px; }
 .btn.ghost:hover { color: var(--ink); background: var(--surface-2); }
 .btn.sm { padding: 5px 12px; font-size: 13px; }
 
-.seg { display: inline-flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 3px; }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 3px; flex-wrap: wrap; }
 .seg button { border: none; background: transparent; font: inherit; font-size: 13.5px; padding: 7px 16px; border-radius: 7px; cursor: pointer; color: var(--ink-2); white-space: nowrap; }
 .seg button.active { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(60,50,35,0.1); }
 .seg button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -186,6 +193,8 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .switch i::after { content: ''; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.2); }
 .switch input:checked + i { background: var(--accent); }
 .switch input:checked + i::after { left: 21px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
 
 /* ── 提示/横幅 ────────────────────── */
 .banner { border-radius: var(--radius-sm); padding: 13px 16px; font-size: 13.5px; margin-bottom: 16px; display: flex; gap: 10px; align-items: flex-start; }
@@ -222,56 +231,34 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .curve-points .del { cursor: pointer; border: none; background: none; color: var(--ink-3); font-size: 15px; }
 .curve-points .del:hover { color: var(--red); }
 
-/* ── 登录/初始化 ──────────────────── */
+/* ── 加载 ─────────────────────────── */
 .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
-.auth-card { width: 100%; max-width: 380px; }
-.auth-card h1 { font-size: 24px; margin: 0 0 4px; }
-.auth-card p.sub { color: var(--ink-3); margin: 0 0 22px; font-size: 13.5px; }
-.auth-card input { width: 100%; margin-bottom: 12px; }
+.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: rot 0.8s linear infinite; }
+@keyframes rot { to { transform: rotate(360deg); } }
 
 /* ── 移动端 ─────────────────────────
    由 main.tsx 检测（宽度 + 移动 UA）在 <html> 上加 .fh-mobile；
    不依赖 CSS media query，因为 fnOS 手机端内嵌 webview 可能谎报桌面宽度。 */
 html.fh-mobile .grid.cols-3 { grid-template-columns: 1fr; }
 html.fh-mobile .grid.cols-2 { grid-template-columns: 1fr; }
+html.fh-mobile .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 html.fh-mobile .temp-value { font-size: 38px; }
-html.fh-mobile .nav { display: none; }
 html.fh-mobile .brand-sub { display: none; }
 html.fh-mobile .brand-name { font-size: 17px; }
 html.fh-mobile .topbar-inner { padding: 10px 14px; gap: 8px; }
 html.fh-mobile .topbar-right { gap: 6px; }
 html.fh-mobile .mode-chip, html.fh-mobile .health-chip { font-size: 12px; padding: 3px 9px; }
-html.fh-mobile main { padding: 14px 0 110px; }
+html.fh-mobile main { padding: 14px 0 32px; }
 html.fh-mobile .container { padding: 0 12px; }
 html.fh-mobile .card { padding: 14px; border-radius: 12px; }
-html.fh-mobile .card + .card, html.fh-mobile .grid + .card { margin-top: 12px; }
+html.fh-mobile .card + .card, html.fh-mobile .grid + .card, html.fh-mobile .card + .grid { margin-top: 12px; }
 html.fh-mobile .grid { gap: 12px; }
 html.fh-mobile .event-time { width: 92px; font-size: 11.5px; }
-html.fh-mobile .mobile-nav {
-  display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
-  background: rgba(255, 255, 255, 0.97); backdrop-filter: blur(10px);
-  border-top: 1px solid var(--line);
-  padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px));
-}
-html.fh-mobile .mobile-nav button {
-  flex: 1; min-width: 0; border: none; background: none; font-family: var(--font);
-  font-size: 10.5px; color: var(--ink-3); padding: 5px 0;
-  display: flex; flex-direction: column; align-items: center; gap: 3px;
-  cursor: pointer; white-space: nowrap;
-}
-html.fh-mobile .mobile-nav button.active { color: var(--accent); font-weight: 600; }
-html.fh-mobile .mobile-nav button span:first-child { font-size: 17px; line-height: 1; }
-html.fh-mobile .dialog { padding: 18px; }
+html.fh-mobile .event-kind { display: none; }
+html.fh-mobile .why-speed .event-time { width: 72px; }
+html.fh-mobile .fan-mode-seg button { padding: 11px 6px; font-size: 13px; }
+html.fh-mobile .form-row label { min-width: 100%; }
 html.fh-mobile input[type='text'], html.fh-mobile input[type='password'],
 html.fh-mobile input[type='number'], html.fh-mobile select { font-size: 16px; /* 防 iOS 聚焦缩放 */ }
-html.fh-mobile .form-row label { min-width: 100%; }
-.mobile-nav { display: none; }
-
-.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: rot 0.8s linear infinite; }
-@keyframes rot { to { transform: rotate(360deg); } }
-
-.dialog-backdrop { position: fixed; inset: 0; background: rgba(44, 41, 37, 0.35); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px; }
-.dialog { background: var(--surface); border-radius: var(--radius); box-shadow: 0 20px 60px rgba(0,0,0,0.18); max-width: 460px; width: 100%; padding: 24px; max-height: 86vh; overflow-y: auto; }
-.dialog h3 { margin: 0 0 10px; font-size: 17px; }
-.dialog p { font-size: 13.5px; color: var(--ink-2); }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+html.fh-mobile .gauge-big b { font-size: 28px; }
+html.fh-mobile .stat-box b { font-size: 24px; }

@@ -14,8 +14,9 @@ export function tempClass(v: number, warn: number, crit: number): string {
 }
 
 // 温度模块大卡：当前温度、趋势、利用率、迷你曲线。
+// onClick 存在时整卡可点（弹出历史趋势），并显示可点击暗示。
 export function TempCard({
-  name, sub, reading, warn, crit, spark, sparkColor, extra,
+  name, sub, reading, warn, crit, spark, sparkColor, extra, onClick,
 }: {
   name: string;
   sub?: string;
@@ -25,6 +26,7 @@ export function TempCard({
   spark: number[];
   sparkColor: string;
   extra?: ReactNode;
+  onClick?: () => void;
 }) {
   const ok = reading.state === 'ok';
   const trend = (() => {
@@ -34,8 +36,15 @@ export function TempCard({
     if (d > 0) return <span className="trend up">↑ {d.toFixed(1)}°C</span>;
     return <span className="trend down">↓ {Math.abs(d).toFixed(1)}°C</span>;
   })();
+  const Tag = 'div' as const;
   return (
-    <div className="card temp-card">
+    <Tag
+      className={onClick ? 'card temp-card clickable' : 'card temp-card'}
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined}
+    >
       <div className="temp-head">
         <div>
           <div className="temp-name">{name}</div>
@@ -52,22 +61,25 @@ export function TempCard({
           <div className="temp-value na">{reading.state === 'absent' ? '未安装' : '— 无读数'}</div>
         )}
         {trend}
+        {onClick && <span className="temp-card-open" aria-hidden>趋势 ↗</span>}
       </div>
       {ok && <Spark points={spark} color={sparkColor} />}
-      {ok && reading.util >= 0 && (
-        <>
-          <div className="util-bar"><div className="util-fill" style={{ width: `${Math.min(100, reading.util)}%` }} /></div>
-          <div className="meta-row"><span>利用率</span><span>{reading.util.toFixed(0)}%</span></div>
-        </>
-      )}
-      {!ok && reading.lastErr && (
-        <div className="meta-row" style={{ color: 'var(--red)' }}>{reading.lastErr}</div>
-      )}
-      {extra}
-      {ok && reading.source && (
-        <div className="meta-row"><span>来源</span><span>{reading.source}</span></div>
-      )}
-    </div>
+      <div className="temp-foot">
+        {ok && reading.util >= 0 && (
+          <>
+            <div className="util-bar"><div className="util-fill" style={{ width: `${Math.min(100, reading.util)}%` }} /></div>
+            <div className="meta-row"><span>利用率</span><span>{reading.util.toFixed(0)}%</span></div>
+          </>
+        )}
+        {!ok && reading.lastErr && (
+          <div className="meta-row" style={{ color: 'var(--red)' }}>{reading.lastErr}</div>
+        )}
+        {extra}
+        {ok && reading.source && (
+          <div className="meta-row"><span>来源</span><span>{reading.source}</span></div>
+        )}
+      </div>
+    </Tag>
   );
 }
 
@@ -76,51 +88,12 @@ export function fanPctOf(rpm: number): number {
   return Math.max(0, Math.min(100, Math.round((rpm - 2400) / 140)));
 }
 
-// 风扇模块。
-export function FanPanel({
-  fans, appliedPct, expectedRPM,
-}: { fans: FanReading[]; appliedPct: number; expectedRPM: number }) {
+// 风扇转速概要（供"为什么是这个风速"卡头部使用）。
+export function fanSummary(fans: FanReading[]): { avg: number; count: number; ok: number } {
   fans = fans || [];
-  const maxRPM = 18000;
   const okFans = fans.filter((f) => f.state === 'ok' && f.rpm > 0);
   const avg = okFans.length ? Math.round(okFans.reduce((a, f) => a + f.rpm, 0) / okFans.length) : 0;
-  const estPct = okFans.length ? fanPctOf(Math.round(okFans.reduce((a, f) => a + f.rpm, 0) / okFans.length)) : -1;
-  return (
-    <div className="card">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
-        <div>
-          <h3 className="section-title">机箱风扇</h3>
-          <p className="section-sub" style={{ marginBottom: 6 }}>
-            共 {fans.length} 路 ·{' '}
-            {appliedPct >= 0
-              ? <span>风衡控制中：<b style={{ color: 'var(--accent)' }}>目标 {appliedPct}%</b>（预期约 {expectedRPM} RPM）</span>
-              : estPct >= 0
-                ? <span>iDRAC 原厂控制中：当前约 <b>{estPct}%</b>（按转速推算）</span>
-                : '当前由 iDRAC 原厂自动控制'}
-          </p>
-        </div>
-        <div className="gauge-big">
-          {appliedPct >= 0 ? <><b>{appliedPct}%</b><span>目标</span></> : estPct >= 0 ? <><b>≈{estPct}%</b><span>当前</span></> : null}
-          <b style={{ marginLeft: 14 }}>{avg ? avg.toLocaleString() : '—'}</b>
-          <span>RPM 均值</span>
-        </div>
-      </div>
-      {fans.map((f) => (
-        <div className="fan-row" key={f.name}>
-          <span className="fan-name">{f.name}</span>
-          <div className="fan-bar">
-            <div
-              className={`fan-fill ${f.state === 'ok' && f.rpm > 0 && f.rpm < 1500 ? 'bad' : ''}`}
-              style={{ width: `${Math.min(100, (f.rpm / maxRPM) * 100)}%` }} />
-          </div>
-          <span className="fan-rpm" style={{ color: f.state === 'ok' ? undefined : 'var(--red)' }}>
-            {f.state === 'ok' ? `${f.rpm.toLocaleString()} RPM · ${fanPctOf(f.rpm)}%` : '异常'}
-          </span>
-        </div>
-      ))}
-      {fans.length === 0 && <p className="muted">暂无风扇读数（IPMI 读取中或失败）</p>}
-    </div>
-  );
+  return { avg, count: fans.length, ok: okFans.length };
 }
 
 export function Banner({ level, children }: { level: 'crit' | 'warn' | 'info'; children: ReactNode }) {

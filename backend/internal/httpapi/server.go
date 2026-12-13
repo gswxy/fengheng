@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"fengheng/internal/app"
+	"fengheng/internal/cfg"
 	"fengheng/internal/model"
 	"fengheng/internal/store"
 )
@@ -351,11 +352,10 @@ func (s *Server) handleEnergy(w http.ResponseWriter, r *http.Request) {
 	if days < 1 || days > 400 {
 		days = 31
 	}
-	from := time.Now().AddDate(0, 0, -days+1).UnixMilli()
 	// 对齐到本地日 0 点。
 	tn := time.Now()
-	from = time.Date(tn.Year(), tn.Month(), tn.Day(), 0, 0, 0, 0, time.Local).AddDate(0, 0, -days+1).UnixMilli()
-	ens, err := s.db.EnergyDaily(from, time.Now().UnixMilli())
+	from := time.Date(tn.Year(), tn.Month(), tn.Day(), 0, 0, 0, 0, time.Local).AddDate(0, 0, -days+1).UnixMilli()
+	ens, err := s.db.EnergyDaily(from, tn.UnixMilli())
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -363,7 +363,28 @@ func (s *Server) handleEnergy(w http.ResponseWriter, r *http.Request) {
 	if ens == nil {
 		ens = []store.DayEnergy{}
 	}
-	writeJSON(w, 200, map[string]any{"days": ens})
+	// 电费按各天生效单价计算：改档/跨年只影响之后的账单。
+	priceLog := s.db.PriceLog()
+	cur := s.app.Config()
+	curPrice := cur.EffectivePrice(tn)
+	todayStr := tn.Format("2006-01-02")
+	for i := range ens {
+		// 进行中的"今天"用当前价；已成历史的整天用当天零点生效价。
+		if ens[i].Day == todayStr {
+			ens[i].Cost = ens[i].KWh * curPrice
+		} else {
+			ens[i].Cost = ens[i].KWh * store.PriceAt(priceLog, ens[i].Start)
+		}
+	}
+	tier := cur.ElectricityTier
+	if tier >= 1 && cur.ElectricityTierYear != 0 && cur.ElectricityTierYear != tn.Year() {
+		tier = 1
+	}
+	writeJSON(w, 200, map[string]any{
+		"days": ens,
+		"price": curPrice,
+		"tier":  tier,
+	})
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -395,6 +416,21 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	// 以当前配置为底，仅覆盖提交的字段，避免缺字段破坏安全默认值。
 	cur := s.app.Config()
+	// 档位语义：选择 1-3 档 = 采用档位单价并记录年度；
+	// 只改电价数字 = 切回自定义档。
+	if tv, ok := overlay["electricityTier"]; ok {
+		if tier, ok2 := tv.(float64); ok2 && tier >= 1 && tier <= 3 {
+			overlay["electricityPrice"] = cfg.TierPrices[int(tier)]
+			overlay["electricityTierYear"] = time.Now().Year()
+		} else {
+			overlay["electricityTier"] = 0
+		}
+	}
+	if _, ok := overlay["electricityPrice"]; ok {
+		if _, ok2 := overlay["electricityTier"]; !ok2 {
+			overlay["electricityTier"] = 0
+		}
+	}
 	merged := mergeJSON(mustObj(cur), overlay)
 	b, _ := json.Marshal(merged)
 	var parsed = cur
@@ -405,6 +441,13 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	if err := s.app.UpdateConfig(parsed); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// 电价发生变化：追加价签日志（新价从现在起算，历史不追溯）。
+	now := time.Now()
+	if newP := parsed.EffectivePrice(now); newP != cur.EffectivePrice(now) {
+		if s.db != nil {
+			s.db.PriceAppend(now.UnixMilli(), newP)
+		}
 	}
 	writeJSON(w, 200, s.app.Config())
 }

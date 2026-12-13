@@ -133,3 +133,16 @@ func TestEnergyDaily(t *testing.T) {
 		t.Errorf("覆盖小时错误: %+v", ens)
 	}
 }
+
+func TestPriceAt(t *testing.T) {
+	log := []PricePoint{{T: 0, P: 0.4556}, {T: 2000, P: 0.7556}}
+	if p := PriceAt(log, 1000); p != 0.4556 {
+		t.Errorf("1000 时刻应为一档价，实际 %v", p)
+	}
+	if p := PriceAt(log, 3000); p != 0.7556 {
+		t.Errorf("3000 时刻应为三档价，实际 %v", p)
+	}
+	if p := PriceAt(nil, 1000); p != 0 {
+		t.Errorf("空日志应为 0，实际 %v", p)
+	}
+}

@@ -535,3 +535,37 @@ func TestGuardTransientBlipNoProtection(t *testing.T) {
 		t.Fatalf("单次心跳失败后恢复不得进入保护，当前 %s", modeOf(a))
 	}
 }
+
+// TestElectricityYearReset 阶梯电价跨年自动回一档（贵州年阶梯 1 月 1 日清零）。
+func TestElectricityYearReset(t *testing.T) {
+	a, _, clk := newTestApp(t, "idle") // 假时钟 2026-10-01
+	a.cfgPtr.ElectricityTier = 3
+	a.cfgPtr.ElectricityTierYear = 2025
+	a.cfgPtr.ElectricityPrice = 0.7556
+	a.tickOnce()
+	if a.cfgPtr.ElectricityTier != 1 || a.cfgPtr.ElectricityTierYear != 2026 {
+		t.Fatalf("跨年应自动回一档并记录新年份，实际 tier=%d year=%d",
+			a.cfgPtr.ElectricityTier, a.cfgPtr.ElectricityTierYear)
+	}
+	if a.cfgPtr.ElectricityPrice != cfg.TierPrices[1] {
+		t.Fatalf("单价应随档位回到一档价，实际 %v", a.cfgPtr.ElectricityPrice)
+	}
+	found := false
+	evs, _ := a.store.QueryEvents("info", "config", 10, 0)
+	for _, e := range evs {
+		if strings.Contains(e.Msg, "阶梯电价年度重置") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("应有电价年度重置事件")
+	}
+	_ = clk
+	// 同日不重复执行。
+	a.cfgPtr.ElectricityTier = 2
+	a.cfgPtr.ElectricityTierYear = 2025
+	a.tickOnce()
+	if a.cfgPtr.ElectricityTier != 2 {
+		t.Fatal("同一天内不应重复重置")
+	}
+}
