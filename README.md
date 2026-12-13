@@ -37,14 +37,6 @@ AI 会自己登录服务器查硬件、改代码、打包安装。
 - **界面没更新？** 关窗重开，或刷新飞牛页面
 - **卸载会怎样？** 自动还原厂控制，设置清空
 
-## 自己打包
-
-```bash
-cd backend && go test ./... && bash ../tools/build-fpk.sh
-```
-
-需要 Go ≥1.24 和 Node ≥18。
-
 ## 作者
 
 **gswxy** · [gswxy.com](https://gswxy.com) — 写给所有把洋垃圾服务器塞进家里的人。
