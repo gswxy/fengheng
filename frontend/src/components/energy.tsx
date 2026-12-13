@@ -87,47 +87,49 @@ export function EnergyCard({ cfg, powerW, tierOpen, onToggleTier }: {
   );
 }
 
-// 电价档位面板（首页整行展开）：贵州阶梯一/二/三档 + 自定义，单行横排。
+// 电价档位面板（首页整行展开）：先选档再点保存，不点不生效。
 export function TierPanel({ cfg, onSaved }: { cfg: Config | null; onSaved: () => void }) {
+  const now = new Date();
+  let cur = cfg?.electricityTier ?? 1;
+  if (cur >= 1 && cfg?.electricityTierYear && cfg.electricityTierYear !== now.getFullYear()) cur = 1;
+  const [sel, setSel] = useState<number>(cur);
   const [customPrice, setCustomPrice] = useState('');
   const [msg, setMsg] = useState('');
-  const now = new Date();
-  let tier = cfg?.electricityTier ?? 1;
-  if (tier >= 1 && cfg?.electricityTierYear && cfg.electricityTierYear !== now.getFullYear()) tier = 1;
-  const save = async (t: number, custom?: number) => {
-    setMsg('');
+  const [err, setErr] = useState('');
+  const dirty = sel !== cur || (sel === 0 && customPrice !== '');
+  const save = async () => {
+    setMsg(''); setErr('');
     try {
-      if (t === 0) {
-        const v = custom ?? Number(customPrice);
-        if (!(v > 0 && v < 5)) throw new Error('请输入 0-5 之间的电价');
+      if (sel === 0) {
+        const v = Number(customPrice);
+        if (!(v > 0 && v < 5)) throw new Error('请输入 0-5 之间的自定义电价');
         await put('/api/config', { electricityTier: 0, electricityPrice: v });
       } else {
-        await put('/api/config', { electricityTier: t });
+        await put('/api/config', { electricityTier: sel });
       }
-      setMsg('已保存');
+      setMsg('已保存，从现在起按新档位计费');
       onSaved();
-    } catch (e) { setMsg((e as Error).message); }
+    } catch (e) { setErr((e as Error).message); }
   };
   return (
     <div className="tier-bar">
       <span className="form-label">电价档位</span>
       <div className="seg">
         {[1, 2, 3].map((t) => (
-          <button key={t} className={tier === t ? 'active' : ''} onClick={() => save(t)}>
+          <button key={t} className={sel === t ? 'active' : ''} onClick={() => setSel(t)}>
             {['一档', '二档', '三档'][t - 1]} {['0.4556', '0.5056', '0.7556'][t - 1]}
           </button>
         ))}
-        <button className={tier === 0 ? 'active' : ''} onClick={() => save(0, 0.55)}>自定义</button>
+        <button className={sel === 0 ? 'active' : ''} onClick={() => setSel(0)}>自定义</button>
       </div>
-      {tier === 0 && (
-        <>
-          <input type="number" step="0.0001" placeholder="元/度" value={customPrice}
-            onChange={(e) => setCustomPrice(e.target.value)} style={{ width: 110 }} />
-          <button className="btn sm" onClick={() => save(0)}>保存</button>
-        </>
+      {sel === 0 && (
+        <input type="number" step="0.0001" placeholder="元/度" value={customPrice}
+          onChange={(e) => setCustomPrice(e.target.value)} style={{ width: 110 }} />
       )}
+      <button className="btn sm primary" disabled={!dirty} onClick={save}>保存</button>
       <span className="muted">贵州居民阶梯（年用电 ≤3000 度一档，3000-4700 二档，超出三档）· 改档只影响之后的电费 · 每年 1 月 1 日自动回一档</span>
       {msg && <span className="muted" style={{ color: 'var(--ok)' }}>{msg}</span>}
+      {err && <span className="err-text">{err}</span>}
     </div>
   );
 }

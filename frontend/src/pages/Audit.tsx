@@ -17,9 +17,6 @@ export function AuditSection({ st, refresh }: { st: LiveState; refresh: () => vo
         <div className="fan-card-head">
           <div>
             <h3 className="section-title">只读硬件环境审计</h3>
-            <p className="section-sub" style={{ marginBottom: 0 }}>
-              只读检查硬件状态与其他风扇控制软件，不改任何东西。
-            </p>
           </div>
           <button className="btn primary sm" disabled={st.audit?.running}
             onClick={async () => { await post('/api/audit/run').catch(() => {}); setTimeout(refresh, 1500); }}>
@@ -94,35 +91,7 @@ export function AuditSection({ st, refresh }: { st: LiveState; refresh: () => vo
         </div>
       )}
 
-      {(rep?.selWarnings?.length ?? 0) > 0 && rep && (
-        <SelWarningsCard entries={rep.selWarnings || []} />
-      )}
     </>
   );
 }
 
-// iDRAC 事件告警：分页展示，每页 5 条。
-function SelWarningsCard({ entries }: { entries: string[] }) {
-  const [page, setPage] = useState(1);
-  const pages = Math.max(1, Math.ceil(entries.length / 5));
-  const cur = Math.min(page, pages);
-  const slice = entries.slice((cur - 1) * 5, cur * 5);
-  return (
-    <div className="card">
-      <h3 className="section-title">iDRAC 事件日志中的硬件告警</h3>
-      {slice.map((s, i) => (
-        <div key={i} style={{ fontSize: 12.5, fontFamily: 'monospace', padding: '3px 0', color: 'var(--ink-2)' }}>{s}</div>
-      ))}
-      {pages > 1 && (
-        <div className="pager">
-          <button className="btn sm ghost" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>‹ 上一页</button>
-          <span className="muted" style={{ fontVariantNumeric: 'tabular-nums' }}>第 {cur} / {pages} 页 · 共 {entries.length} 条</span>
-          <button className="btn sm ghost" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>下一页 ›</button>
-        </div>
-      )}
-      <p className="muted" style={{ marginTop: 8 }}>
-        历史上的 PCIe Slot Fatal Error 会在此出现；若持续新增请联系硬件检查。
-      </p>
-    </div>
-  );
-}

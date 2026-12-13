@@ -18,10 +18,12 @@ export function AdvancedPanel({ cfg, onSaved }: { cfg: Config; onSaved: () => vo
     } catch (e) { setErr((e as Error).message); }
   };
   const applyQuiet = () => {
+    // 危险线必须高于曲线最高点（后端校验），取 max(85, 最高点+2)。
+    const safeProtect = (pts: CurvePoint[]) => Math.max(85, Math.max(...pts.map((p) => p.temp)) + 2);
     setDraft({
       ...draft,
-      cpuCurve: { ...draft.cpuCurve, protectAt: 85 },
-      gpuCurve: { ...draft.gpuCurve, protectAt: 85 },
+      cpuCurve: { ...draft.cpuCurve, protectAt: safeProtect(draft.cpuCurve.points) },
+      gpuCurve: { ...draft.gpuCurve, protectAt: safeProtect(draft.gpuCurve.points) },
       holdSeconds: 30,
       downStepPct: 8,
       downMinIntervalSec: 20,

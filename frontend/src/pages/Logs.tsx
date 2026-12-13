@@ -4,7 +4,7 @@ import { FhEvent, KIND_TEXT, LEVEL_TEXT, LiveState } from '../types';
 import { fmtTime } from '../components/widgets';
 import { AuditSection } from './Audit';
 
-export const APP_VERSION = 'v1.0.10';
+export const APP_VERSION = 'v1.0.11';
 
 const PAGE_SIZE = 10;
 
@@ -81,9 +81,6 @@ function AboutCard() {
       <div className="meta-row"><span>源码</span>
         <a href="https://github.com/gswxy/fengheng" target="_blank" rel="noreferrer">github.com/gswxy/fengheng</a>
       </div>
-      <p className="muted" style={{ marginTop: 10 }}>
-        风衡通过最小权限的特权守护（fh-guard）执行 IPMI 操作；异常时自动把风扇置于安全状态。
-      </p>
     </div>
   );
 }
