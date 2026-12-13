@@ -4,7 +4,7 @@ import { FhEvent, KIND_TEXT, LEVEL_TEXT, LiveState } from '../types';
 import { fmtTime } from '../components/widgets';
 import { AuditSection } from './Audit';
 
-export const APP_VERSION = 'v1.0.11';
+export const APP_VERSION = 'v1.0.12';
 
 const PAGE_SIZE = 10;
 
@@ -78,8 +78,11 @@ function AboutCard() {
       <p className="section-sub">R730xd CPU + Tesla P40 联合智能温控 · 飞牛 fnOS 应用</p>
       <div className="meta-row"><span>版本</span><span>{APP_VERSION}</span></div>
       <div className="meta-row"><span>开发者</span><span>gswxy</span></div>
-      <div className="meta-row"><span>源码</span>
-        <a href="https://github.com/gswxy/fengheng" target="_blank" rel="noreferrer">github.com/gswxy/fengheng</a>
+      <div className="meta-row"><span>网站</span>
+        <a href="https://gswxy.com/" target="_blank" rel="noreferrer">https://gswxy.com/</a>
+      </div>
+      <div className="meta-row"><span>GitHub</span>
+        <a href="https://github.com/gswxy/fengheng" target="_blank" rel="noreferrer">https://github.com/gswxy/fengheng</a>
       </div>
     </div>
   );

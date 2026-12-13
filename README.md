@@ -18,11 +18,13 @@ P40 一路烧到 90°C+，直到 PCIe 总线报 Fatal Error、整机崩溃——
   GPU 未装 / 驱动异常 / 数据过期各自明确标注，绝不显示假的 0°C
 - 🌪 **联合调速**：CPU1 / CPU2 / GPU / 进风口 / 硬盘各算各的需求，取最大者执行；
   升温秒响应，降温有迟滞（不会忽快忽慢），相同目标不重复发命令
-- ⚡ **整机功耗与电费**：直接读 iDRAC 功率传感器，每天/每月用了多少度电、
-  月底电费预估、电价可自定义（按 30 秒粒度精确积分，不是估的）
+- ⚡ **整机功耗与电费**：直接读 iDRAC 功率传感器，今天/本月用了多少度电、
+  月底电费预估（按 30 秒粒度精确积分，不是估的）；内置贵州居民阶梯电价
+  档位（一/二/三档 + 自定义），改档不改历史账单，每年 1 月 1 日自动回一档
 - 🛡 **十类故障保护 + 双重看门狗**：详见下文
 - 🔍 **环境审计**：只读检查硬件状态，并扫描是否已有其他风扇控制软件在运行（避免互相打架）
-- 📱 **手机 / 桌面自适应**，界面为普通用户设计，专业选项全部收进「高级设置」
+- 📱 **单页界面，手机 / 桌面自适应**：风扇、温度（点卡看趋势）、用电一页搞定，
+  曲线与专业选项收进「调速设置」，环境检测与历史记录在「日志」
 - 💾 SQLite 存历史（400 天），24h / 7 天 / 30 天趋势，事件日志自动清理
 
 ![手机端](docs/screenshots/mobile.png)
@@ -80,8 +82,16 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o ../app/bin/fengheng ./cmd/feng
 # 前端（Node ≥18）
 cd frontend && npm i && npm run build   # 产物输出到 ../app/ui
 
-# 打包 FPK（fnpack）
-fnpack build
+# 打包 FPK（结构对齐官方 fnpack 产物，manifest.checksum = md5(app.tgz)）
+bash tools/build-fpk.sh                 # 产出 fengheng-<版本>.fpk
+```
+
+NAS 上安装 / 升级（应用中心 CLI）：
+
+```bash
+sudo appcenter-cli install-fpk   ./fengheng-x.y.z.fpk        # 先暂存
+sudo appcenter-cli install-local -d /vol2/appcenter-downloads/fengheng-x.y.z-tpk  # 落盘安装
+# 注意：install-local 会重置应用配置（曲线/电价档位），装完要重新设置
 ```
 
 ## 项目结构
@@ -96,6 +106,31 @@ docs/      使用说明 · 测试报告 · 截图
 测试：`go test ./...` 八个包全绿（65 个用例），含 15 个端到端集成用例
 （历史崩溃复现、第三方软件抢夺控制权、IPMI 失联、守护崩溃看门狗接管等），
 详见 [docs/测试报告.md](docs/测试报告.md)。
+
+## 用到自己的服务器上：让 AI 结合你的硬件适配
+
+本仓库按 **Dell PowerEdge R730xd + Tesla P40 + 飞牛 fnOS** 的真实硬件编写：
+传感器名（`Fan1 RPM` / `Inlet Temp` / `Temp`…）、风扇控制（Dell OEM `raw 0x30 0x30`）、
+"双 CPU + 被动散热 GPU 联合调速"的核心假设，都与这台机器强绑定。
+**换机器不改代码直接装，轻则读不到数据，重则保护逻辑失真——请先适配。**
+
+把仓库交给 AI（ZCode / Claude Code 等），附上你的硬件信息。提示词示例（按实际修改）：
+
+> 我的服务器是戴尔 R720xd：单颗 E5-2680 v4、无独显、飞牛 fnOS（Debian 12），
+> ipmitool 已装好、`ipmitool sdr` 能出数据。请克隆 gswxy/fengheng 并结合我这台
+> 机器适配后再部署：
+> 1. 先用 `ipmitool -c sdr` / `ipmitool sensor` 列出我机器上实际存在的温度与
+>    风扇传感器，替换 backend 里写死的传感器名（provider/ipmi、app.go 的兜底逻辑）；
+> 2. 我没有 GPU：gpuExpected 设为 false，检查 nvidia-smi 路径全部安全降级，
+>    并重新审视"GPU 失明即满速保持"这类保护在无 GPU 机器上的取舍；
+> 3. 风扇手动命令先用 `ipmitool raw 0x30 0x30 0x01 0x00` 进入手动、
+>    `ipmitool raw 0x30 0x30 0x02 0xff 0x2c` 设 45%，读回 RPM 确认真的生效了
+>    再写进代码；不生效就停下来告诉我，不要硬编；
+> 4. 按我的偏好重设曲线：夜里尽量安静（CPU 75°C 以内可接受），保护线 CPU 85°C；
+> 5. 用 tools/build-fpk.sh 打包，走 appcenter-cli install-fpk + install-local
+>    安装，然后实际观察一天的转速与温度曲线，确认无忽快忽慢再交给我。
+
+两条原则：让 AI **先读真实传感器再改代码**，改完**实际部署观察**——不要凭想象适配。
 
 ## 作者
 
