@@ -258,12 +258,17 @@ func lookupGID(name string) int {
 func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(120 * time.Second))
+	// 每请求独立超时：ipmi.Client 以互斥锁串行化全部 ipmitool 调用，
+	// 单个失控命令（BMC 忙时 -c sdr 可挂分钟级）若不受限会占住锁，
+	// 让后续所有请求（含风扇写入）排队等死。90s 必须放锁。
+	rctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
 	var req guardproto.Request
 	if err := json.NewDecoder(conn).Decode(&req); err != nil {
 		s.reply(conn, guardproto.Response{OK: false, Err: "请求解析失败: " + err.Error()})
 		return
 	}
-	resp := s.dispatch(ctx, req)
+	resp := s.dispatch(rctx, req)
 	s.reply(conn, resp)
 }
 

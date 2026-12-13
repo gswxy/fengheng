@@ -82,6 +82,7 @@ type Config struct {
 	IPMICmdMinIntervalSec int   `json:"ipmiCmdMinIntervalSec"`  // 两次风扇写入最小间隔，默认 8
 	IPMIFailThreshold    int    `json:"ipmiFailThreshold"`     // 连续失败进入保护，默认 3
 	IPMIExecTimeoutSec   int    `json:"ipmiExecTimeoutSec"`    // 单条命令超时，默认 10
+	GuardFailThreshold   int    `json:"guardFailThreshold"`    // guard 心跳连续失败进入保护，默认 3
 
 	// --- 风扇 ---
 	MinFanPct    int `json:"minFanPct"`    // 用户可设最低档（地板），默认 20，范围 15-40
@@ -188,6 +189,7 @@ func DefaultConfig() Config {
 		IPMICmdMinIntervalSec: 8,
 		IPMIFailThreshold:     3,
 		IPMIExecTimeoutSec:    10,
+		GuardFailThreshold:    3,
 
 		MinFanPct:   20,
 		MaxFanPct:   100,
@@ -253,6 +255,9 @@ func (c *Config) Validate() error {
 	}
 	if c.IPMIFailThreshold < 2 {
 		return fmt.Errorf("IPMI 失败阈值至少 2 次")
+	}
+	if c.GuardFailThreshold < 2 || c.GuardFailThreshold > 10 {
+		return fmt.Errorf("guard 心跳失败阈值必须在 2-10 次")
 	}
 	if c.SensorStaleSec < 3*c.TickSeconds {
 		return fmt.Errorf("传感器过期阈值过短")

@@ -31,6 +31,9 @@ EOF
 cat > /etc/systemd/system/fengheng-guard.service <<EOF
 [Unit]
 Description=FengHeng Privileged Guard (IPMI watchdog)
+# 二进制在存储卷上（/vol2/...）：开机时卷挂载晚于 local-fs.target，
+# 曾连续两次 203/EXEC 启动失败。RequiresMountsFor 同时建立依赖与顺序。
+RequiresMountsFor=${APPDEST}
 After=local-fs.target
 
 [Service]

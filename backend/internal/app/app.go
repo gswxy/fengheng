@@ -55,8 +55,10 @@ type App struct {
 	appliedPct  int // 最近一次发送成功的百分比
 	appliedAt   time.Time
 	ipmiFails   int
+	guardFails  int // guard 心跳连续失败拍数（防抖）
 	guardOK     bool
 	guardStatus guardproto.GuardStatus
+	recoverStreak int // 通道类保护后链路恢复的连续拍数
 	seenProtSeq int
 	auditR      *auditx.Report
 	auditBusy   atomic.Bool
@@ -269,12 +271,31 @@ func (a *App) tickOnce() {
 	a.mu.Unlock()
 
 	// guard 心跳（在控制循环内发送：循环僵死 ⇒ 心跳停止 ⇒ guard 独立保护）。
+	// 防抖：单次超时不判定失联 —— 开机高负载、瞬时 IO 卡顿都会让一次
+	// 5 秒心跳超时（历史误报全部发生在开机后 1-2 分钟）。连续
+	// GuardFailThreshold 拍失败才认定不可达；该阈值按拍数计，
+	// 低于 guard 自身的看门狗（hbStaleSec），真失联时 guard 兜底先触发。
 	guardOK := a.world != nil
+	linkOK := true // 心跳+状态本轮均正常（自动恢复判定用）
 	if a.guard != nil {
 		hbCtx, cancel := context.WithTimeout(a.ctx, 6*time.Second)
-		guardOK = a.guard.Heartbeat(hbCtx, string(a.state.Mode)) == nil
+		hbOK := a.guard.Heartbeat(hbCtx, string(a.state.Mode)) == nil
 		cancel()
-		if st, err := a.guard.Status(a.ctx); err == nil {
+		a.mu.Lock()
+		if hbOK {
+			a.guardFails = 0
+		} else {
+			a.guardFails++
+		}
+		hbFails := a.guardFails
+		a.mu.Unlock()
+		guardOK = hbFails < a.cfgPtr.GuardFailThreshold
+
+		stCtx, stCancel := context.WithTimeout(a.ctx, 6*time.Second)
+		st, stErr := a.guard.Status(stCtx)
+		stCancel()
+		linkOK = hbOK && stErr == nil
+		if stErr == nil {
 			a.mu.Lock()
 			a.guardStatus = st
 			a.guardOK = guardOK
@@ -299,6 +320,28 @@ func (a *App) tickOnce() {
 		a.mu.Lock()
 		a.guardOK = true
 		a.mu.Unlock()
+	}
+
+	// 通道类保护自动恢复：guard_lost/ipmi_fail/external 均为执行通道
+	// 或存活链路问题，链路恢复（连续 2 拍心跳+状态正常）且未贴近保护线
+	// 时自动回到原模式 —— guard 自身亦以心跳恢复解除独立保护。否则一次
+	// 瞬时抖动就要人工点"切回智能控制"，期间 iDRAC 接管（读不到 P40）
+	// 风扇满速咆哮。温度类保护仍需人工确认。
+	if a.guard != nil && a.state.Mode == model.ModeProtect {
+		cause := safety.TriggerKind(a.state.ProtectCause)
+		if cause == safety.TrigGuardLost || cause == safety.TrigIPMIFail ||
+			cause == safety.TrigExternal {
+			if linkOK && !a.nearProtectLine(&snap) {
+				a.recoverStreak++
+				if a.recoverStreak >= 2 {
+					a.exitChannelProtection("链路已恢复")
+				}
+			} else {
+				a.recoverStreak = 0
+			}
+		}
+	} else {
+		a.recoverStreak = 0
 	}
 
 	// 手动模式超时。
@@ -699,6 +742,42 @@ func (a *App) enterProtection(t safety.Trigger) {
 	}
 }
 
+// nearProtectLine 报告当前温度是否已贴近保护线（升级/禁止自动恢复用）。
+func (a *App) nearProtectLine(s *model.Snapshot) bool {
+	if a.cfgPtr.GPUExpected && s.GPU.State == model.StateOK &&
+		s.GPU.TempC >= a.cfgPtr.GPUCurve.ProtectAt-10 {
+		return true
+	}
+	if cpuMax, ok := s.MaxCPUTemp(); ok && cpuMax >= a.cfgPtr.CPUCurve.ProtectAt-10 {
+		return true
+	}
+	return false
+}
+
+// exitChannelProtection 自动解除通道类保护（guard_lost/ipmi_fail/external）：
+// 链路已恢复时回到原模式。原模式为智能则 40% 保守起步、由曲线与
+// 迟滞自然回落；手动/未知来源不自动恢复，回到原厂（用户可再切换）。
+func (a *App) exitChannelProtection(reason string) {
+	back := a.state.PrevMode
+	if back != model.ModeAuto {
+		back = model.ModeDell
+	}
+	a.state.Mode = back
+	a.state.ProtectActive = false
+	a.state.ProtectCause = ""
+	a.recoverStreak = 0
+	a.persist()
+	if back == model.ModeAuto {
+		a.event(model.LevelWarn, "protection",
+			"通道恢复（"+reason+"），自动退出保护回到智能模式（40% 保守起步）", "")
+		a.engine.Reset()
+		a.applyFan(40, true, "channel_recover")
+		a.engine.Seed(40)
+		return
+	}
+	a.event(model.LevelWarn, "protection", "通道恢复（"+reason+"），自动退出保护，回到原厂自动模式", "")
+}
+
 // protectMaintain 在保护状态维持安全动作。
 //  - 原 FullHold 类故障：维持 100%；
 //  - 其他保护（如转速失配后交还原厂）：若当前温度仍接近保护线，
@@ -709,15 +788,8 @@ func (a *App) protectMaintain() {
 	fullHold := cause == string(safety.TrigGPUOver) || cause == string(safety.TrigGPURise) ||
 		cause == string(safety.TrigGPUDriver) || cause == string(safety.TrigExternal) ||
 		cause == string(safety.TrigSensorStale)
-	escalate := false
 	snap := a.latestSnapshot()
-	if a.cfgPtr.GPUExpected && snap.GPU.State == model.StateOK &&
-		snap.GPU.TempC >= a.cfgPtr.GPUCurve.ProtectAt-10 {
-		escalate = true
-	}
-	if cpuMax, ok := snap.MaxCPUTemp(); ok && cpuMax >= a.cfgPtr.CPUCurve.ProtectAt-10 {
-		escalate = true
-	}
+	escalate := a.nearProtectLine(&snap)
 	if !fullHold && !escalate {
 		return
 	}

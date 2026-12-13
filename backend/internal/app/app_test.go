@@ -4,17 +4,22 @@ package app
 // 不启动 HTTP 与定时循环，逐拍手动驱动 tickOnce，结果确定可断言。
 
 import (
+	"encoding/json"
+	"fmt"
 	"log"
+	"net"
 	"os"
-	"sync"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"fengheng/internal/auditx"
 	"fengheng/internal/cfg"
+	"fengheng/internal/guardproto"
 	"fengheng/internal/model"
+	"fengheng/internal/provider/hwmon"
 	"fengheng/internal/sim"
 	"fengheng/internal/store"
 )
@@ -310,7 +315,7 @@ func TestManualNotBypassProtection(t *testing.T) {
 	passAudit(a)
 	_ = a.cmdTakeover()
 	_ = a.cmdManual(20, 30) // 与旧第三方软件相同的 20%
-	drive(a, w, clk, 130)        // GPU 满载 + 传感器全灭
+	drive(a, w, clk, 130)   // GPU 满载 + 传感器全灭
 	if modeOf(a) != model.ModeProtect {
 		t.Fatal("手动模式不可绕过高保护")
 	}
@@ -413,5 +418,120 @@ func TestRecordSampleWindowUnits(t *testing.T) {
 	}
 	if got[0].T < base.UnixMilli() || got[0].T > base.UnixMilli()+31e3 {
 		t.Fatalf("样本 T 应为毫秒级窗口起点: %d (base=%d)", got[0].T, base.UnixMilli())
+	}
+}
+
+// --- guard 心跳防抖与通道类保护自动恢复 ---
+// 复盘 2026-11/12 的多次误报：开机后 1-2 分钟单次心跳超时即触发
+// guard_lost，人工点击才能恢复。防抖 + 自动恢复两条都要锁死。
+
+// fakeGuardSock 起一个最小 guard 协议服务：所有命令一律应答 ok。
+func fakeGuardSock(t *testing.T, sock string) {
+	t.Helper()
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				var req guardproto.Request
+				if json.NewDecoder(c).Decode(&req) != nil {
+					return
+				}
+				_ = json.NewEncoder(c).Encode(guardproto.Response{OK: true})
+			}(c)
+		}
+	}()
+}
+
+// newGuardTestApp 构造走真实 guardclient（unix socket）的应用，
+// socket 由用例控制存在与否，模拟 guard 不可达/恢复。
+func newGuardTestApp(t *testing.T, sock string) *App {
+	t.Helper()
+	dir := t.TempDir()
+	c := cfg.DefaultConfig()
+	c.GPUExpected = false // 本用例只关注通道逻辑，不涉 GPU 读数
+	// CPU 温度用假 sysfs（不依赖测试机是否有 coretemp）。
+	sys := filepath.Join(dir, "hwmon-root")
+	for i, temp := range []string{"45000", "47000"} {
+		d := filepath.Join(sys, fmt.Sprintf("hwmon%d", i))
+		os.MkdirAll(d, 0o755)
+		os.WriteFile(filepath.Join(d, "name"), []byte("coretemp"), 0o644)
+		os.WriteFile(filepath.Join(d, "temp1_input"), []byte(temp), 0o644)
+		os.WriteFile(filepath.Join(d, "temp1_max"), []byte("100000"), 0o644)
+	}
+	prev := hwmon.Root
+	hwmon.Root = sys
+	t.Cleanup(func() { hwmon.Root = prev })
+	st := cfg.DefaultRuntimeState()
+	st.Mode = model.ModeAuto
+	st.TakeoverConfirmed = true
+	db, err := store.Open(filepath.Join(dir, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return New(c, st, Paths{
+		Config:   filepath.Join(dir, "config.json"),
+		State:    filepath.Join(dir, "state.json"),
+		DB:       filepath.Join(dir, "t.db"),
+		SockPath: sock,
+	}, db, log.New(os.Stdout, "test ", log.LstdFlags), false)
+}
+
+func TestGuardLostDebounceAndAutoRecover(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "guard.sock")
+	a := newGuardTestApp(t, sock)
+
+	// socket 不存在 = 心跳连续失败。默认阈值 3：前 2 拍不得误报。
+	a.tickOnce()
+	a.tickOnce()
+	if modeOf(a) != model.ModeAuto {
+		t.Fatalf("两次心跳失败不得触发保护（防抖），当前 %s cause=%s", modeOf(a), a.state.ProtectCause)
+	}
+	a.tickOnce()
+	if modeOf(a) != model.ModeProtect {
+		t.Fatalf("连续 3 拍失败应进入保护，当前 %s", modeOf(a))
+	}
+	if a.state.ProtectCause != "guard_lost" {
+		t.Errorf("保护原因应为 guard_lost: %s", a.state.ProtectCause)
+	}
+
+	// guard 恢复（假服务上线）：连续 2 拍正常后自动回到智能模式。
+	fakeGuardSock(t, sock)
+	a.tickOnce()
+	if modeOf(a) != model.ModeProtect {
+		t.Fatalf("恢复第 1 拍不得立即退出保护，当前 %s", modeOf(a))
+	}
+	a.tickOnce()
+	if modeOf(a) != model.ModeAuto {
+		t.Fatalf("链路恢复 2 拍后应自动回到智能模式，当前 %s", modeOf(a))
+	}
+	if pct := a.appliedPctView(); pct != 40 {
+		t.Errorf("自动恢复应以 40%% 保守起步，实际 %d%%", pct)
+	}
+}
+
+// TestGuardTransientBlipNoProtection 单次抖动（失败一拍后恢复）
+// 不得进入保护 —— 这正是历史上开机期误报的形态。
+func TestGuardTransientBlipNoProtection(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "guard.sock")
+	a := newGuardTestApp(t, sock)
+
+	a.tickOnce() // 失败 1 拍
+	fakeGuardSock(t, sock)
+	for i := 0; i < 5; i++ {
+		a.tickOnce()
+	}
+	if modeOf(a) != model.ModeAuto {
+		t.Fatalf("单次心跳失败后恢复不得进入保护，当前 %s", modeOf(a))
 	}
 }
