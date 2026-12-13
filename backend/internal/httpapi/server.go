@@ -537,6 +537,14 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 	if p == "" {
 		p = "index.html"
 	}
+	// 缓存策略：入口页必须每次回源（fnOS 桌面 iframe 的 webview
+	// 启发式缓存会天级持有旧 index.html，升级后界面不更新）；
+	// assets/ 内文件名带内容哈希，可安全长缓存。
+	if p == "index.html" || !strings.Contains(p, ".") {
+		w.Header().Set("Cache-Control", "no-cache")
+	} else if strings.HasPrefix(p, "assets/") {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
 	full := filepath.Join(s.static, filepath.FromSlash(p))
 	if st, err := os.Stat(full); err != nil || st.IsDir() {
 		// SPA 回退：非资源路径返回 index.html。
