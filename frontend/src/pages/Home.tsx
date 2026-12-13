@@ -3,7 +3,7 @@ import { api, post } from '../api';
 import { CAUSE_TEXT, Config, LiveState, Sample } from '../types';
 import { fanSummary, fmtDur, TempCard } from '../components/widgets';
 import { AdvancedPanel } from '../components/advanced';
-import { EnergyCard } from '../components/energy';
+import { EnergyCard, TierPanel } from '../components/energy';
 import { LineChart, Series } from '../components/charts';
 
 // 首页：单页即全部 —— 管风扇、看温度（点卡展开趋势）、看用电。
@@ -22,7 +22,8 @@ export function HomePage({
   const [confirmTakeover, setConfirmTakeover] = useState(false);
   const [ackRisk, setAckRisk] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [trend, setTrend] = useState<'cpu1' | 'cpu2' | 'gpu' | null>(null);
+  const [showTier, setShowTier] = useState(false);
+  const [trend, setTrend] = useState<'cpu1' | 'cpu2' | 'gpu' | null>('gpu'); // 默认展示 P40 趋势
   const floor = cfg?.minFanPct ?? 20;
   const fans = fanSummary(s.fans);
   const protection = !!st.protection?.active;
@@ -46,7 +47,8 @@ export function HomePage({
                 : '等待风扇数据…'}
           </p>
         </div>
-        <button className="btn ghost sm" onClick={() => setShowAdvanced(!showAdvanced)}>
+        <button className="btn ghost sm"
+          onClick={() => { setShowAdvanced(!showAdvanced); setShowTier(false); }}>
           调速设置 {showAdvanced ? '▲' : '▼'}
         </button>
       </div>
@@ -108,11 +110,6 @@ export function HomePage({
         </div>
       )}
 
-      {showAdvanced && cfg && (
-        <div className="collapse-area">
-          <AdvancedPanel cfg={cfg} onSaved={refreshCfg} />
-        </div>
-      )}
     </div>
   );
 
@@ -139,11 +136,23 @@ export function HomePage({
       )}
       {st.demo && <Banner kind="warn"><b>演示模式</b> — 数据是模拟的。</Banner>}
 
-      {/* ── 风扇（1/3）+ 用电（2/3）并排 ── */}
+      {/* ── 风扇（1/3）+ 用电（2/3）并排，面板在下方整行展开 ── */}
       <div className={protection ? '' : 'grid home-top'}>
         {!protection && fanCard}
-        <EnergyCard cfg={cfg} powerW={s.powerW} refreshCfg={refreshCfg} />
+        <EnergyCard cfg={cfg} powerW={s.powerW} tierOpen={showTier}
+          onToggleTier={() => { setShowTier(!showTier); setShowAdvanced(false); }} />
       </div>
+
+      {showAdvanced && cfg && (
+        <div className="card trend-inline">
+          <AdvancedPanel cfg={cfg} onSaved={refreshCfg} />
+        </div>
+      )}
+      {showTier && (
+        <div className="card trend-inline">
+          <TierPanel cfg={cfg} onSaved={refreshCfg} />
+        </div>
+      )}
 
       {/* ── 首次接管引导 ── */}
       {!st.takeoverConfirmed && !protection && (

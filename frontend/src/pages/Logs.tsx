@@ -4,7 +4,7 @@ import { FhEvent, KIND_TEXT, LEVEL_TEXT, LiveState } from '../types';
 import { fmtTime } from '../components/widgets';
 import { AuditSection } from './Audit';
 
-export const APP_VERSION = 'v1.0.9';
+export const APP_VERSION = 'v1.0.10';
 
 const PAGE_SIZE = 10;
 

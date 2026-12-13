@@ -8,11 +8,13 @@ import { LineChart, Series } from './charts';
 // 每年 1 月 1 日阶梯清零，后端自动把档位切回一档。
 interface DayEnergy { day: string; start: number; kwh: number; hours: number; cost: number }
 
-// 用电卡（首页右 2/3）：三个统计 + 24h 功率曲线；电价档位收进右上角折叠区。
-export function EnergyCard({ cfg, powerW, refreshCfg }: { cfg: Config | null; powerW: number; refreshCfg: () => void }) {
+// 用电卡（首页右 2/3）：三个统计 + 24h 功率曲线；电价档位面板由首页
+// 在卡片下方整行展开（窄卡内塞表单太挤）。
+export function EnergyCard({ cfg, powerW, tierOpen, onToggleTier }: {
+  cfg: Config | null; powerW: number; tierOpen: boolean; onToggleTier: () => void;
+}) {
   const [energy, setEnergy] = useState<DayEnergy[]>([]);
   const [samples, setSamples] = useState<Sample[]>([]);
-  const [showTier, setShowTier] = useState(false);
 
   useEffect(() => {
     const load = () =>
@@ -47,9 +49,6 @@ export function EnergyCard({ cfg, powerW, refreshCfg }: { cfg: Config | null; po
   const coveredDays = monthDaily.reduce((a, d) => a + Math.min(1, d.hours / 24), 0);
   const estKWh = coveredDays >= 0.2 ? (monthKWh / coveredDays) * daysInMonth : 0;
 
-  let tier = cfg?.electricityTier ?? 1;
-  if (tier >= 1 && cfg?.electricityTierYear && cfg.electricityTierYear !== now.getFullYear()) tier = 1;
-
   const powerSeries: Series[] = [
     { label: '整机功率 W', color: '#e8590c', area: true, points: samples.map((s) => ({ t: s.t, v: s.powerW })) },
     { label: '其中显卡 W', color: '#b08968', points: samples.map((s) => ({ t: s.t, v: s.gpuPower })) },
@@ -65,16 +64,10 @@ export function EnergyCard({ cfg, powerW, refreshCfg }: { cfg: Config | null; po
             {powerW > 0 && <> · 约 {(powerW / 1000 * price).toFixed(2)} 元/小时</>}
           </p>
         </div>
-        <button className="btn ghost sm" onClick={() => setShowTier(!showTier)}>
-          电价设置 {showTier ? '▲' : '▼'}
+        <button className="btn ghost sm" onClick={onToggleTier}>
+          电价设置 {tierOpen ? '▲' : '▼'}
         </button>
       </div>
-
-      {showTier && (
-        <div className="collapse-area">
-          <TierPanel tier={tier} cfg={cfg} onSaved={refreshCfg} />
-        </div>
-      )}
 
       <div className="grid stat-grid" style={{ marginTop: 12 }}>
         <Stat label="今天已用" value={todayKWh.toFixed(1)} unit="度"
@@ -94,10 +87,13 @@ export function EnergyCard({ cfg, powerW, refreshCfg }: { cfg: Config | null; po
   );
 }
 
-// 电价档位面板（用电卡折叠区）：贵州阶梯一/二/三档 + 自定义。
-function TierPanel({ tier, cfg, onSaved }: { tier: number; cfg: Config | null; onSaved: () => void }) {
+// 电价档位面板（首页整行展开）：贵州阶梯一/二/三档 + 自定义，单行横排。
+export function TierPanel({ cfg, onSaved }: { cfg: Config | null; onSaved: () => void }) {
   const [customPrice, setCustomPrice] = useState('');
   const [msg, setMsg] = useState('');
+  const now = new Date();
+  let tier = cfg?.electricityTier ?? 1;
+  if (tier >= 1 && cfg?.electricityTierYear && cfg.electricityTierYear !== now.getFullYear()) tier = 1;
   const save = async (t: number, custom?: number) => {
     setMsg('');
     try {
@@ -113,8 +109,9 @@ function TierPanel({ tier, cfg, onSaved }: { tier: number; cfg: Config | null; o
     } catch (e) { setMsg((e as Error).message); }
   };
   return (
-    <div>
-      <div className="seg" style={{ flexWrap: 'wrap' }}>
+    <div className="tier-bar">
+      <span className="form-label">电价档位</span>
+      <div className="seg">
         {[1, 2, 3].map((t) => (
           <button key={t} className={tier === t ? 'active' : ''} onClick={() => save(t)}>
             {['一档', '二档', '三档'][t - 1]} {['0.4556', '0.5056', '0.7556'][t - 1]}
@@ -123,17 +120,14 @@ function TierPanel({ tier, cfg, onSaved }: { tier: number; cfg: Config | null; o
         <button className={tier === 0 ? 'active' : ''} onClick={() => save(0, 0.55)}>自定义</button>
       </div>
       {tier === 0 && (
-        <div className="form-row">
-          <input type="number" step="0.0001" placeholder="自定义电价 元/度" value={customPrice}
-            onChange={(e) => setCustomPrice(e.target.value)} style={{ width: 160 }} />
+        <>
+          <input type="number" step="0.0001" placeholder="元/度" value={customPrice}
+            onChange={(e) => setCustomPrice(e.target.value)} style={{ width: 110 }} />
           <button className="btn sm" onClick={() => save(0)}>保存</button>
-        </div>
+        </>
       )}
-      <p className="muted" style={{ margin: '6px 0 0' }}>
-        贵州居民阶梯（年用电 ≤3000 度一档，3000-4700 二档，超出三档）。改档只影响之后的电费；
-        每年 1 月 1 日自动回到一档。
-      </p>
-      {msg && <p className="muted" style={{ margin: '4px 0 0' }}>{msg}</p>}
+      <span className="muted">贵州居民阶梯（年用电 ≤3000 度一档，3000-4700 二档，超出三档）· 改档只影响之后的电费 · 每年 1 月 1 日自动回一档</span>
+      {msg && <span className="muted" style={{ color: 'var(--ok)' }}>{msg}</span>}
     </div>
   );
 }
