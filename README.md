@@ -27,7 +27,6 @@ P40 一路烧到 90°C+，直到 PCIe 总线报 Fatal Error、整机崩溃——
   曲线与专业选项收进「调速设置」，环境检测与历史记录在「日志」
 - 💾 SQLite 存历史（400 天），24h / 7 天 / 30 天趋势，事件日志自动清理
 
-![手机端](docs/screenshots/mobile.png)
 ![用电统计](docs/screenshots/power-cost.png)
 
 ## 安全设计（本项目最核心的部分）
@@ -126,8 +125,11 @@ docs/      使用说明 · 测试报告 · 截图
 > 3. 风扇手动命令先用 `ipmitool raw 0x30 0x30 0x01 0x00` 进入手动、
 >    `ipmitool raw 0x30 0x30 0x02 0xff 0x2c` 设 45%，读回 RPM 确认真的生效了
 >    再写进代码；不生效就停下来告诉我，不要硬编；
-> 4. 按我的偏好重设曲线：夜里尽量安静（CPU 75°C 以内可接受），保护线 CPU 85°C；
-> 5. 用 tools/build-fpk.sh 打包，走 appcenter-cli install-fpk + install-local
+> 4. 电价档位内置的是**贵州居民阶梯电价**（0.4556/0.5056/0.7556 元/度，年阶梯
+>    3000/4700 度，每年 1 月 1 日自动回一档）；我在 XX 省，请查我所在省份的
+>    居民阶梯电价标准，替换 backend/internal/cfg/cfg.go 的 TierPrices 及界面文案；
+> 5. 按我的偏好重设曲线：夜里尽量安静（CPU 75°C 以内可接受），保护线 CPU 85°C；
+> 6. 用 tools/build-fpk.sh 打包，走 appcenter-cli install-fpk + install-local
 >    安装，然后实际观察一天的转速与温度曲线，确认无忽快忽慢再交给我。
 
 两条原则：让 AI **先读真实传感器再改代码**，改完**实际部署观察**——不要凭想象适配。
